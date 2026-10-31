@@ -1,0 +1,4 @@
+The quick brown fox jumps over the lazy dog.
+在键盘上蠕动的一小只，正在练习 Java。
+哈夫曼编码会统计字符频率，频率高的用短码，频率低的用长码。
+This file is used as the default input for HUFF.Huffman.

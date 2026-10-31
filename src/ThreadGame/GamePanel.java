@@ -15,7 +15,7 @@ public class GamePanel extends JPanel {
     public GamePanel(GameListener listener) {
         this.listener=listener;
         try {
-            bg = ImageIO.read(new File("C:\\Users\\Administrator\\Desktop\\编程图片素材\\BHIJJAJGCBJHA-hVfvRrQER1.PNG"));
+            bg = ImageIO.read(new File("resources/BHIJJAJGCBJHA-hVfvRrQER1.PNG"));
         } catch (Exception e) {
             System.out.println("背景加载失败：" + e.getMessage());
         }

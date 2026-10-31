@@ -25,9 +25,9 @@ public class GameListener implements MouseListener, KeyListener {
 
     public GameListener(){
         try{
-            enemyImg = ImageIO.read(new File("C:\\Users\\Administrator\\Desktop\\编程图片素材\\BHIJJAHJHBICF-zPVz4NLfES (2).PNG"));
-            bulletImg = ImageIO.read(new File("C:\\Users\\Administrator\\Desktop\\编程图片素材\\BHIJJAHJHBICF-zPVz4NLfESbbb.PNG"));
-            boomImg = ImageIO.read(new File("C:\\Users\\Administrator\\Desktop\\编程图片素材\\BHJAAHIAGIEIF-1yQDVQu87J.PNG"));
+            enemyImg = ImageIO.read(new File("resources/BHIJJAHJHBICF-zPVz4NLfES (2).PNG"));
+            bulletImg = ImageIO.read(new File("resources/BHIJJAHJHBICF-zPVz4NLfESbbb.PNG"));
+            boomImg = ImageIO.read(new File("resources/BHJAAHIAGIEIF-1yQDVQu87J.PNG"));
         }catch(Exception e){
             System.out.println("图片加载失败："+e.getMessage());
         }

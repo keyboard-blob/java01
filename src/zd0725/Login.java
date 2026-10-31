@@ -13,7 +13,7 @@ public class Login {
         FlowLayout flow = new FlowLayout();
         jf.setLayout(flow);
 
-        ImageIcon image = new ImageIcon("C:\\Users\\Administrator\\Desktop\\BHIEIIBJDEEHC-7pJ4msNy2X.png");
+        ImageIcon image = new ImageIcon("resources/BHIEIIBJDEEHC-7pJ4msNy2X.png");
         JLabel jla = new JLabel(image);
         Dimension si = new Dimension(410,250);
         jla.setPreferredSize(si);

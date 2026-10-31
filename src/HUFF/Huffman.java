@@ -152,7 +152,15 @@ public class Huffman {
     //主函数
     public static void main(String[] args)throws Exception {
 
-        String input="C:\\Users\\Administrator\\Desktop\\test.huff";
+        String input = args.length > 0 ? args[0] : "resources/input.txt";
+        String outHuff = args.length > 1 ? args[1] : "test.huff";
+        String outTxt  = args.length > 2 ? args[2] : "output.txt";
+
+        if (!new java.io.File(input).exists()) {
+            System.out.println("找不到输入文件：" + input);
+            System.out.println("用法：java HUFF.Huffman <文本文件> [输出 .huff] [解压后 txt]");
+            return;
+        }
 
         //先读文件头4个字节，判断是不是压缩文件
         byte[]head=new byte[4];
@@ -165,7 +173,7 @@ public class Huffman {
         if (isCompressed){
             //是压缩文件，解压
             System.out.println("压缩文件，开始解压");
-            decompress(input,"C:\\Users\\Administrator\\Desktop\\output.txt");
+            decompress(input, outTxt);
 
         }else {    //不是压缩文件，压缩
             //先统计每个字符出现次数
@@ -254,7 +262,7 @@ public class Huffman {
             baos.write(tableBYT);
             baos.write(dataBYT);
 
-            Files.write(Paths.get("C:\\Users\\Administrator\\Desktop\\test.huff"),baos.toByteArray());
+            Files.write(Paths.get(outHuff),baos.toByteArray());
             System.out.println("压缩后字节数："+baos.size()+" 字节");
         }
     }

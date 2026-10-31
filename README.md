@@ -45,25 +45,27 @@
 
 ## 运行
 
-纯 `javac` + `java`，不需要构建工具。编译并按包名运行：
+纯 `javac` + `java`，不需要构建工具。**请在项目根目录下执行**，这样 `resources/` 能被找到。
 
 ```bash
-cd src
-javac -encoding UTF-8 -d out gomoku/GameUI.java
+# 编译单个程序
+javac -encoding UTF-8 -d out src/gomoku/GameUI.java
 java -cp out gomoku.GameUI
+
+# 压缩一段文本（默认读 resources/input.txt）
+java -cp out HUFF.Huffman
 ```
 
-用 IntelliJ IDEA 打开项目根目录更省事：IDEA 会自动把 `src` 识别为源码根，
+用 IntelliJ IDEA 打开项目根目录更省事：IDEA 会把 `src` 识别为源码根，
 在有 `main` 的类上点 Run 即可。
 
-## 已知问题
+## 素材说明
 
-- `ThreadGame`、`zd0724`、`zd0725` 通过指向**原开发机桌面**的绝对路径
-  （`C:\Users\Administrator\Desktop\...`）加载图片素材，素材未随代码提供。
-  缺素材时图片加载失败，但程序仍能启动。
-- `HUFF` 与 `zd0910` 同样把压缩结果写到桌面路径。
+`resources/` 里放了两类文件：
 
-后续计划改为相对路径，并把素材放进 `resources/`。
+- `input.txt`：哈夫曼编码的默认输入，方便直接跑通
+- 图片素材：**未随代码提供**（原始素材已丢失）。缺图时程序会打印提示但不崩溃，
+  想恢复画面可以把同名图片放进 `resources/`，清单见 `resources/README.md`
 
 ## 环境
 

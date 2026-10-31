@@ -11,7 +11,7 @@ public class Player {
 
     public Player() {
         try {
-            img = ImageIO.read(new File("C:\\Users\\Administrator\\Desktop\\编程图片素材\\BHIJJAHJHBICF-zPVz4NLfES aaa.PNG"));
+            img = ImageIO.read(new File("resources/BHIJJAHJHBICF-zPVz4NLfES aaa.PNG"));
         } catch (Exception e) {
             System.out.println("图片加载失败：" + e.getMessage());
         }
