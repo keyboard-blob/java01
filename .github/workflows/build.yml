@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  compile:
+    name: 编译与冒烟测试
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: 编译全部源码
+        run: |
+          mkdir -p out
+          find src -name '*.java' > sources.txt
+          echo "源文件数量: $(wc -l < sources.txt)"
+          javac -encoding UTF-8 -d out @sources.txt
+          echo "生成 class 数量: $(find out -name '*.class' | wc -l)"
+
+      - name: 哈夫曼压缩解压冒烟测试
+        run: |
+          java -cp out HUFF.Huffman
+          java -cp out HUFF.Huffman test.huff
+          test -s test.huff
+          test -s output.txt
+          echo "压缩与解压均正常产出文件"
