@@ -20,8 +20,7 @@ public class SimpleServer {
                 Socket socket=serverSocket.accept();
                 System.out.println("链接到一个客户端，IP："+socket.getInetAddress());
 
-                ClientHandler handler=new ClientHandler(socket);
-                pool.execute(handler);
+                pool.execute(new ClientHandler(socket));
             }
         } catch (IOException e) {
             e.printStackTrace();
