@@ -24,7 +24,9 @@ public class SimpleServer {
                 pool.execute(handler);
             }
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            e.printStackTrace();
+        } finally {
+            pool.shutdown();
         }
     }
 }
