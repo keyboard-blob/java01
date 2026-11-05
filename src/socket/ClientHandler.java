@@ -83,3 +83,10 @@ public class ClientHandler implements Runnable{
         System.out.println("服务器已关闭");
     }
 }
+class UserData {
+
+    private String name;
+    private String password;
+    private int age;
+    private String gender;
+}
