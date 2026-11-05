@@ -17,4 +17,8 @@ public class UserData {
     public String getName() {
         return name;
     }
+
+    public String getPassword() {
+        return password;
+    }
 }
