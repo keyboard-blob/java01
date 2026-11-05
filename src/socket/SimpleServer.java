@@ -10,6 +10,8 @@ public class SimpleServer {
     public static void main(String[] args) {
         int port=8888;
 
+        UserManager userManager = new UserManager();
+
         ExecutorService pool = Executors.newFixedThreadPool(10);
 
         try (ServerSocket serverSocket=new ServerSocket(port);) {
@@ -20,7 +22,7 @@ public class SimpleServer {
                 Socket socket=serverSocket.accept();
                 System.out.println("链接到一个客户端，IP："+socket.getInetAddress());
 
-                pool.execute(new ClientHandler(socket));
+                pool.execute(new ClientHandler(socket, userManager));
             }
         } catch (IOException e) {
             e.printStackTrace();

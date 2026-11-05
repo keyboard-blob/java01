@@ -7,9 +7,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class ClientHandler implements Runnable{
     private Socket socket;
+    private UserManager userManager;
 
-    public ClientHandler(Socket socket){
+    public ClientHandler(Socket socket, UserManager userManager){
         this.socket=socket;
+        this.userManager=userManager;
     }
 
     private static Map<String,PrintWriter> onlineClients=new  ConcurrentHashMap<>();
