@@ -20,14 +20,45 @@ public class ClientHandler implements Runnable{
     public void run() {
         PrintWriter out=null;
         String clientName=null;
-
         try {
             BufferedReader in =new BufferedReader(new InputStreamReader(socket.getInputStream(),"UTF-8"));
             out=new PrintWriter(new OutputStreamWriter(socket.getOutputStream(),"UTF-8"),true);
 
-            clientName = in.readLine();
-            if (clientName == null)return;
-            onlineClients.put(clientName,out);
+            String firstLine = in.readLine();
+            if (firstLine == null)return;
+            if (firstLine.startsWith("LOGIN ")){
+                String[] parts=firstLine.split(" ");
+                if (parts.length!=3){
+                    out.println("格式错误，登录失败");
+                    return;
+                }
+                String name=parts[1];
+                String password=parts[2];
+                UserData user=userManager.login(name, password);
+                if (user==null){
+                    out.println("登录失败，密码或昵称错误");
+                    return;
+                }
+                clientName = user.getName();
+                onlineClients.put(clientName, out);
+                out.println("登录成功");
+            }else if (firstLine.startsWith("REG ")){
+                String[] parts=firstLine.split(" ");
+                if (parts.length!=3){
+                    out.println("格式错误，注册失败");
+                    return;
+                }
+                String name=parts[1];
+                String password=parts[2];
+                UserData newUser=new UserData(name,password,0,"未知");
+                boolean success=userManager.register(newUser);
+                if (success)out.println("注册成功,请重新登陆");else out.println("注册失败，昵称已存在");
+                return;
+
+            } else {
+                out.println("请先登录");
+                return;
+            }
             System.out.println("新客户端 " + clientName +" 上线，当前在线人数："+onlineClients.size());
 
             String clientMsg;
@@ -48,6 +79,7 @@ public class ClientHandler implements Runnable{
                 }
                 String realMsg = clientMsg.substring(colonIndex + 1);
 
+                if (realMsg.isEmpty())return;
                 if (realMsg.charAt(0)==('@')){
                     int spaceIndex=realMsg.indexOf(" ");
 
