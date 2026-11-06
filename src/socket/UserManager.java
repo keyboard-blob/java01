@@ -4,24 +4,24 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class UserManager {
-    private Map<String, UserData> userMap=new HashMap<>();
+    private Map<String, UserData> userMap = new HashMap<>();
 
-    public boolean register(UserData user){
-        if (userMap.containsKey(user.getName())){
+    public boolean register(UserData user) {
+        if (userMap.containsKey(user.getName())) {
             return false;
         }
         userMap.put(user.getName(), user);
         return true;
     }
 
-    public UserData login(String name, String password){
-        UserData user=userMap.get(name);
-        if (user==null)return null;
-        if (user.getPassword().equals(password))return user;
+    public UserData login(String name, String password) {
+        UserData user = userMap.get(name);
+        if (user == null) return null;
+        if (user.getPassword().equals(password)) return user;
         return null;
     }
 
-    public boolean isNameTaken(String name){
+    public boolean isNameTaken(String name) {
         return userMap.containsKey(name);
     }
 

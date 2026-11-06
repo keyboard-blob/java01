@@ -68,6 +68,7 @@ public class SimpleClient {
         BufferedReader finalIn = in;
         Thread thread = new Thread(new Runnable() {
             String msg;
+
             @Override
             public void run() {
                 try {
