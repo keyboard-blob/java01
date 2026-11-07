@@ -34,30 +34,42 @@ public class UIListener implements ActionListener {
             return;
         }
 
-        if ("登录".equals(command)) {
+        try {
 
-            try {
-                Socket socket=new Socket(host,port);
-                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(),"UTF-8"));
-                PrintWriter out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), "UTF-8"),true);
+            Socket socket = new Socket(host, port);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8"));
+            PrintWriter out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), "UTF-8"), true);
 
-                out.println("LOGIN "+name+" "+password);
+            if ("登录".equals(command)) {
 
-                String reply=in.readLine();
-                if ("登录成功".equals(reply)){
-                    JOptionPane.showMessageDialog(jFrame,reply);
-                }else {
+                out.println("LOGIN " + name + " " + password);
+
+                String reply = in.readLine();
+                if ("登录成功".equals(reply)) {
+                    JOptionPane.showMessageDialog(jFrame, reply);
+                } else {
                     JOptionPane.showMessageDialog(jFrame, reply);
                     socket.close();
                 }
 
-            } catch (IOException ex) {
-                ex.printStackTrace();
-                JOptionPane.showMessageDialog(jFrame, "无法连接到服务器");
+
+            } else if ("注册".equals(command)) {
+
+                out.println("REG " + name + " " + password);
+
+                String reply = in.readLine();
+                if ("注册成功".equals(reply)) {
+                    JOptionPane.showMessageDialog(jFrame, reply);
+                    socket.close();
+                } else {
+                    JOptionPane.showMessageDialog(jFrame, reply);
+                    socket.close();
+                }
+
             }
-
-        } else if ("注册".equals(command)) {
-
+        } catch (IOException ex) {
+            ex.printStackTrace();
+            JOptionPane.showMessageDialog(jFrame, "无法连接到服务器");
         }
     }
 }
