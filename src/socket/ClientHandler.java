@@ -40,7 +40,11 @@ public class ClientHandler implements Runnable {
                     return;
                 }
                 clientName = user.getName();
-                onlineClients.put(clientName, out);
+                PrintWriter oldOut=onlineClients.putIfAbsent(clientName,out);
+                if (oldOut!=null){
+                    out.println("登录失败，该账号已在别处登录");
+                    return;
+                }
                 out.println("登录成功");
             } else if (firstLine.startsWith("REG ")) {
                 String[] parts = firstLine.split(" ");
@@ -71,7 +75,7 @@ public class ClientHandler implements Runnable {
 
                 if (clientMsg.equals("bye")) {
                     System.out.println("客户端结束了对话");
-                    break;
+                        break;
                 }
 
                 int colonIndex = clientMsg.indexOf(":");
@@ -80,7 +84,7 @@ public class ClientHandler implements Runnable {
                 }
                 String realMsg = clientMsg.substring(colonIndex + 1);
 
-                if (realMsg.isEmpty()) return;
+                if (realMsg.isEmpty()) continue;
                 if (realMsg.charAt(0) == ('@')) {
                     int spaceIndex = realMsg.indexOf(" ");
 
@@ -90,7 +94,7 @@ public class ClientHandler implements Runnable {
                         String name = clientMsg.substring(0, colonIndex + 1);
 
                         PrintWriter pint = onlineClients.get(targetName);
-                        if (pint != null) pint.println("(私聊消息）" + name + privateMsg);
+                        if (pint != null) pint.println("(私聊消息)" + name + privateMsg);
 
                     }
                 } else {
@@ -106,7 +110,7 @@ public class ClientHandler implements Runnable {
             System.out.println("客户端断开");
         } finally {
             if (clientName != null) {
-                onlineClients.remove(clientName);
+                onlineClients.remove(clientName,out);
                 System.out.println("客户端 " + clientName + " 下线，当前在线人数：" + onlineClients.size());
             }
             try {
@@ -115,6 +119,5 @@ public class ClientHandler implements Runnable {
                 e.printStackTrace();
             }
         }
-        System.out.println("服务器已关闭");
     }
 }

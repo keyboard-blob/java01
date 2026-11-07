@@ -47,6 +47,8 @@ public class UIListener implements ActionListener {
                 String reply = in.readLine();
                 if ("登录成功".equals(reply)) {
                     JOptionPane.showMessageDialog(jFrame, reply);
+                    jFrame.dispose();
+                    new ChatFrame(name,socket,in,out);
                 } else {
                     JOptionPane.showMessageDialog(jFrame, reply);
                     socket.close();

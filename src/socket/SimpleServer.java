@@ -15,7 +15,6 @@ public class SimpleServer {
         ExecutorService pool = Executors.newFixedThreadPool(10);
 
         try (ServerSocket serverSocket = new ServerSocket(port);) {
-            userManager.register(new UserData("aaa", "123", 0, "0"));
             System.out.println("正在监听 " + port + " 端口…");
             System.out.println("等待客户端连接…");
 
