@@ -15,7 +15,7 @@ public class LoginFrame extends JFrame {
         setLocationRelativeTo(null);
         setResizable(false);
 
-        JPanel jPanel = new JPanel(new FlowLayout());
+        JPanel jPanel = new JPanel();
         JLabel nameLabel = new JLabel("昵称", SwingConstants.CENTER);
         JLabel passwordLabel = new JLabel("密码", SwingConstants.CENTER);
 
