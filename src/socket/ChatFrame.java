@@ -40,6 +40,7 @@ public class ChatFrame extends JFrame {
         JPanel bottomPanel = new JPanel(new BorderLayout());
         inputField = new JTextField();
         sendBtn = new JButton("发送");
+        
         bottomPanel.add(inputField, BorderLayout.CENTER);
         bottomPanel.add(sendBtn, BorderLayout.EAST);
         add(bottomPanel, BorderLayout.SOUTH);
