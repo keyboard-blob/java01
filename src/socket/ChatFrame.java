@@ -45,22 +45,22 @@ public class ChatFrame extends JFrame {
         bottomPanel.add(sendBtn, BorderLayout.EAST);
         add(bottomPanel, BorderLayout.SOUTH);
 
-        Thread receiveThread=new Thread(new Runnable() {
+        Thread receiveThread = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
                     String msg;
-                    while ((msg = in.readLine())!=null){
-                        String finalMsg = msg;
+                    while ((msg = in.readLine()) != null) {
+                        final String finalMsg = msg;
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override
                             public void run() {
-                                chatArea.append(finalMsg+"\n");
+                                chatArea.append(finalMsg + "\n");
                                 chatArea.setCaretPosition(chatArea.getDocument().getLength());
                             }
                         });
                     }
-                }catch (Exception e){
+                } catch (Exception e) {
                     System.out.println("与服务器断开连接");
                 }
             }
@@ -70,8 +70,8 @@ public class ChatFrame extends JFrame {
         sendBtn.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                String msg=inputField.getText();
-                if (!msg.isEmpty()){
+                String msg = inputField.getText();
+                if (!msg.isEmpty()) {
                     out.println(name + ":" + msg);
                     inputField.setText("");
                 }
@@ -84,9 +84,9 @@ public class ChatFrame extends JFrame {
             }
         });
 
-        addWindowListener(new WindowAdapter(){
+        addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent e){
+            public void windowClosing(WindowEvent e) {
                 out.println("bye");
                 try {
                     socket.close();

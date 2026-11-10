@@ -40,8 +40,8 @@ public class ClientHandler implements Runnable {
                     return;
                 }
                 clientName = user.getName();
-                PrintWriter oldOut=onlineClients.putIfAbsent(clientName,out);
-                if (oldOut!=null){
+                PrintWriter oldOut = onlineClients.putIfAbsent(clientName, out);
+                if (oldOut != null) {
                     out.println("登录失败，该账号已在别处登录");
                     return;
                 }
@@ -75,7 +75,7 @@ public class ClientHandler implements Runnable {
 
                 if (clientMsg.equals("bye")) {
                     System.out.println("客户端结束了对话");
-                        break;
+                    break;
                 }
 
                 int colonIndex = clientMsg.indexOf(":");
@@ -110,7 +110,7 @@ public class ClientHandler implements Runnable {
             System.out.println("客户端断开");
         } finally {
             if (clientName != null) {
-                onlineClients.remove(clientName,out);
+                onlineClients.remove(clientName, out);
                 System.out.println("客户端 " + clientName + " 下线，当前在线人数：" + onlineClients.size());
             }
             try {

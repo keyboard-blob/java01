@@ -26,7 +26,7 @@ public class LoginFrame extends JFrame {
 
         JButton loginBtn = new JButton("登录");
         JButton regBtn = new JButton("注册");
-        
+
         jPanel.add(nameLabel);
         jPanel.add(nameField);
         jPanel.add(passwordLabel);
