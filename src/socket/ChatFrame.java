@@ -37,7 +37,7 @@ public class ChatFrame extends JFrame {
         JScrollPane jScrollPane = new JScrollPane(chatArea);
         add(jScrollPane, BorderLayout.CENTER);
 
-        JPanel bottomPanel = new JPanel();
+        JPanel bottomPanel = new JPanel(new BorderLayout());
         inputField = new JTextField();
         sendBtn = new JButton("发送");
 
