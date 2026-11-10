@@ -86,7 +86,7 @@ public class ChatFrame extends JFrame {
         addWindowListener(new WindowAdapter(){
             @Override
             public void windowClosing(WindowEvent e){
-                out.print("bye");
+                out.println("bye");
                 try {
                     socket.close();
                 } catch (IOException ex) {
