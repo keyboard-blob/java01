@@ -1,4 +1,7 @@
-package socket;
+package socket.server;
+
+import socket.client.UserData;
+import socket.client.UserManager;
 
 import java.io.*;
 import java.net.Socket;
@@ -46,6 +49,7 @@ public class ClientHandler implements Runnable {
                     return;
                 }
                 out.println("登录成功");
+                broadcastUserList();
             } else if (firstLine.startsWith("REG ")) {
                 String[] parts = firstLine.split(" ");
                 if (parts.length != 3) {
@@ -99,7 +103,7 @@ public class ClientHandler implements Runnable {
                     }
                 } else {
                     for (PrintWriter client : onlineClients.values()) {
-                        client.println("(群聊消息)" + clientMsg);
+                        if (client!=out) client.println("(群聊消息)" + clientMsg);
                     }
                 }
             }
@@ -113,11 +117,19 @@ public class ClientHandler implements Runnable {
                 onlineClients.remove(clientName, out);
                 System.out.println("客户端 " + clientName + " 下线，当前在线人数：" + onlineClients.size());
             }
+            broadcastUserList();
             try {
                 socket.close();
             } catch (IOException e) {
                 e.printStackTrace();
             }
+        }
+    }
+    private void broadcastUserList(){
+        String userList=String.join(",",onlineClients.keySet());
+        String msg="USERS "+userList;
+        for (PrintWriter client : onlineClients.values()) {
+            client.println(msg);
         }
     }
 }

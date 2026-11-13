@@ -1,4 +1,4 @@
-package socket;
+package socket.client;
 
 public class UserData {
 

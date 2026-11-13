@@ -1,4 +1,4 @@
-package socket;
+package socket.EDT;
 
 import javax.swing.*;
 import java.awt.*;

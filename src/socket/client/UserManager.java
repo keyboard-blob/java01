@@ -1,4 +1,4 @@
-package socket;
+package socket.client;
 
 import java.util.HashMap;
 import java.util.Map;

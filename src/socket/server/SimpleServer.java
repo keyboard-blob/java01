@@ -1,4 +1,6 @@
-package socket;
+package socket.server;
+
+import socket.client.UserManager;
 
 import java.io.*;
 import java.net.ServerSocket;
