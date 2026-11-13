@@ -17,7 +17,7 @@ public class ClientHandler implements Runnable {
         this.userManager = userManager;
     }
 
-    private static Map<String, PrintWriter> onlineClients = new ConcurrentHashMap<>();
+    public static Map<String, PrintWriter> onlineClients = new ConcurrentHashMap<>();
 
     @Override
     public void run() {
