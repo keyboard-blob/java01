@@ -6,6 +6,10 @@ import socket.file.FileSendTask;
 import javax.swing.*;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -21,7 +25,7 @@ public class ChatFrame extends JFrame {
     String host = "127.0.0.1";
     int filePort = 9999;
 
-    private JTextArea chatArea;
+    private JTextPane chatPane;
     private JTextField inputField;
     private JButton sendBtn;
     private String name;
@@ -50,9 +54,9 @@ public class ChatFrame extends JFrame {
         JScrollPane userScrollPane = new JScrollPane(userList);
         userScrollPane.setPreferredSize(new Dimension(150, 0));
 
-        chatArea = new JTextArea();
-        chatArea.setEditable(false);
-        JScrollPane chatScrollPane = new JScrollPane(chatArea);
+        chatPane = new JTextPane();
+        chatPane.setEditable(false);
+        JScrollPane chatScrollPane = new JScrollPane(chatPane);
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, userScrollPane, chatScrollPane);
         splitPane.setDividerLocation(150);
@@ -101,11 +105,11 @@ public class ChatFrame extends JFrame {
                 if (!e.getValueIsAdjusting()) {
                     String selected = userList.getSelectedValue();
                     if (selected == null) return;
-                    chatHistoryMap.put(currentChat, chatArea.getText());
+                    chatHistoryMap.put(currentChat, chatPane.getText());
                     currentChat = selected;
                     setTitle("聊天室 - " + name + " (当前: " + currentChat + ")");
                     String history = chatHistoryMap.getOrDefault(currentChat, "");
-                    chatArea.setText(history);
+                    chatPane.setText(history);
                 }
             }
         });
@@ -117,12 +121,12 @@ public class ChatFrame extends JFrame {
                 if (!msg.isEmpty()) {
                     if ("群聊".equals(currentChat)) {
                         out.println(name + ":" + msg);
-                        chatArea.append("(我) " + msg + "\n");
+                        appendToChatArea("(我) " + msg + "\n");
                     } else {
                         out.println(name + ":@" + currentChat + " " + msg);
-                        chatArea.append("(我)" + name + ":" + msg + "\n");
+                        appendToChatArea("(我)" + name + ":" + msg + "\n");
                     }
-                    chatHistoryMap.put(currentChat, chatArea.getText());
+                    chatHistoryMap.put(currentChat, chatPane.getText());
                     inputField.setText("");
                 }
             }
@@ -149,8 +153,8 @@ public class ChatFrame extends JFrame {
                             SwingUtilities.invokeLater(new Runnable() {
                                 @Override
                                 public void run() {
-                                    chatArea.append("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
-                                    chatHistoryMap.put(currentChat, chatArea.getText());
+                                    appendToChatArea("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
+                                    chatHistoryMap.put(currentChat, chatPane.getText());
                                 }
                             });
                         }
@@ -188,8 +192,7 @@ public class ChatFrame extends JFrame {
             String oldCache = chatHistoryMap.getOrDefault("群聊", "");
             chatHistoryMap.put("群聊", oldCache + msg + "\n");
             if ("群聊".equals(currentChat)) {
-                chatArea.append(msg + "\n");
-                chatArea.setCaretPosition(chatArea.getDocument().getLength());
+                appendToChatArea(msg + "\n");
             }
         } else if (msg.startsWith("(私聊消息)")) {
             String content = msg.substring(6);
@@ -199,8 +202,7 @@ public class ChatFrame extends JFrame {
                 String oldCache = chatHistoryMap.getOrDefault(sender, "");
                 chatHistoryMap.put(sender, oldCache + msg + "\n");
                 if (sender.equals(currentChat)) {
-                    chatArea.append(msg + "\n");
-                    chatArea.setCaretPosition(chatArea.getDocument().getLength());
+                    appendToChatArea(msg + "\n");
                 }
             }
         } else if (msg.startsWith("[FILE]\u0001")) {
@@ -222,8 +224,7 @@ public class ChatFrame extends JFrame {
             chatHistoryMap.put(currentChat, oldCache + displayMsg + "\n");
 
             if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
-                chatArea.append(displayMsg + "\n");
-                chatArea.setCaretPosition(chatArea.getDocument().getLength());
+                appendToChatArea(displayMsg + "\n");
             }
             if (!senderName.equals(name)) {
                 int choice = JOptionPane.showConfirmDialog(ChatFrame.this, senderName + " 发送了文件: " + fileName + "\n是否接收? ", "文件传输", JOptionPane.YES_NO_OPTION);
@@ -248,11 +249,11 @@ public class ChatFrame extends JFrame {
                                     @Override
                                     public void run() {
                                         if (isDownload) {
-                                            chatArea.append("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
+                                            appendToChatArea("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
                                         } else {
-                                            chatArea.append("(系统) 文件保存失败\n");
+                                            appendToChatArea("(系统) 文件保存失败\n");
                                         }
-                                        chatHistoryMap.put(currentChat, chatArea.getText());
+                                        chatHistoryMap.put(currentChat, chatPane.getText());
                                     }
                                 });
                             }
@@ -262,6 +263,30 @@ public class ChatFrame extends JFrame {
 
             }
 
+        }
+    }
+
+    private void appendToChatArea(String text) {
+        try {
+            javax.swing.text.Document doc = chatPane.getDocument();
+            doc.insertString(doc.getLength(), text, null);
+            chatPane.setCaretPosition(doc.getLength());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void appendImageToChatArea(ImageIcon icon){
+        StyledDocument doc = chatPane.getStyledDocument();
+        SimpleAttributeSet attrs=new SimpleAttributeSet();
+        try {
+            StyleConstants.setIcon(attrs,icon);
+            doc.insertString(doc.getLength(), " ", attrs);
+            doc.insertString(doc.getLength(), "\n", null);
+            chatPane.setCaretPosition(doc.getLength());
+            chatPane.setCaretPosition(doc.getLength());
+        } catch (BadLocationException e) {
+            e.printStackTrace();
         }
     }
 }
