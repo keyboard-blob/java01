@@ -1,4 +1,4 @@
-package socket.EDT;
+package socket.GUI;
 
 
 import socket.file.FileSendTask;
@@ -175,7 +175,6 @@ public class ChatFrame extends JFrame {
         setVisible(true);
     }
 
-    // 处理接收到的消息（专门在 EDT 里跑）
     private void processIncomingMessage(String msg) {
         if (msg.startsWith("USERS ")) {
             String namesSrt = msg.substring(6);
@@ -209,7 +208,6 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    // 处理收到的文件消息：提示确认 -> 选保存位置 -> 后台线程下载
     private void processIncomingFile(String msg) {
         String[] parts = msg.split("\u0001");
 
