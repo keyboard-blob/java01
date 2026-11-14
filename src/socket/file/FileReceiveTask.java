@@ -53,22 +53,22 @@ public class FileReceiveTask implements Runnable {
                         if (senderOut != null) senderOut.println(notifyMsg);
                     }
 
-                }else if ("DOWNLOAD".equals(action)){
-                    String downloadFileName=dis.readUTF();
-                    File file=new File("server_"+downloadFileName);
-                    if (file.exists()){
+                } else if ("DOWNLOAD".equals(action)) {
+                    String downloadFileName = dis.readUTF();
+                    File file = new File("server_" + downloadFileName);
+                    if (file.exists()) {
                         dos.writeUTF("OK");
                         dos.writeLong(file.length());
                         dos.flush();
 
-                        FileInputStream fis=new FileInputStream(file);
-                        byte[]buffer=new byte[4096];
+                        FileInputStream fis = new FileInputStream(file);
+                        byte[] buffer = new byte[4096];
                         int len;
-                        while ((len=fis.read(buffer))>0)dos.write(buffer,0,len);
+                        while ((len = fis.read(buffer)) > 0) dos.write(buffer, 0, len);
                         fis.close();
                         dos.close();
                         socket.close();
-                    }else {
+                    } else {
                         dos.writeUTF("ERROR");
                     }
                 }

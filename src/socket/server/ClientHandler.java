@@ -103,7 +103,7 @@ public class ClientHandler implements Runnable {
                     }
                 } else {
                     for (PrintWriter client : onlineClients.values()) {
-                        if (client!=out) client.println("(群聊消息)" + clientMsg);
+                        if (client != out) client.println("(群聊消息)" + clientMsg);
                     }
                 }
             }
@@ -125,9 +125,10 @@ public class ClientHandler implements Runnable {
             }
         }
     }
-    private void broadcastUserList(){
-        String userList=String.join(",",onlineClients.keySet());
-        String msg="USERS "+userList;
+
+    private void broadcastUserList() {
+        String userList = String.join(",", onlineClients.keySet());
+        String msg = "USERS " + userList;
         for (PrintWriter client : onlineClients.values()) {
             client.println(msg);
         }

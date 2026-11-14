@@ -5,7 +5,7 @@ import java.net.Socket;
 import java.net.UnknownHostException;
 
 public class FileSendTask {
-    public static void sendFile(String host,int port,File file,String sender,String target) {
+    public static void sendFile(String host, int port, File file, String sender, String target) {
 
         if (!file.exists()) {
             System.out.println("根本不存在这个文件");
@@ -36,10 +36,10 @@ public class FileSendTask {
         }
     }
 
-    public static boolean downloadFile(String host,int port,String saveFileNme,File destFile){
+    public static boolean downloadFile(String host, int port, String saveFileNme, File destFile) {
 
         try {
-            Socket socket = new Socket(host,port);
+            Socket socket = new Socket(host, port);
             DataOutputStream dos = new DataOutputStream(socket.getOutputStream());
             DataInputStream dis = new DataInputStream(socket.getInputStream());
 
@@ -47,10 +47,10 @@ public class FileSendTask {
             dos.writeUTF(saveFileNme);
             dos.flush();
 
-            String status= dis.readUTF();
-            if ("OK".equals(status)){
-                long fileSize=dis.readLong();
-                FileOutputStream fos=new FileOutputStream(destFile);
+            String status = dis.readUTF();
+            if ("OK".equals(status)) {
+                long fileSize = dis.readLong();
+                FileOutputStream fos = new FileOutputStream(destFile);
                 byte[] buffer = new byte[4096];
                 long totalRead = 0;
                 int length;
@@ -61,7 +61,8 @@ public class FileSendTask {
                 fos.close();
                 System.out.println("文件下载成功：" + destFile.getAbsolutePath());
                 return true;
-            }else System.out.println("保存失败，未找到文件");return false;
+            } else System.out.println("保存失败，未找到文件");
+            return false;
 
         } catch (IOException e) {
             e.printStackTrace();

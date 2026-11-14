@@ -18,8 +18,8 @@ import java.util.Map;
 
 public class ChatFrame extends JFrame {
 
-    String host="127.0.0.1";
-    int filePort=9999;
+    String host = "127.0.0.1";
+    int filePort = 9999;
 
     private JTextArea chatArea;
     private JTextField inputField;
@@ -64,10 +64,10 @@ public class ChatFrame extends JFrame {
         sendBtn = new JButton("发送");
         JButton fileBtn = new JButton("发文件");
 
-        JPanel bottomPanel=new JPanel(new  BorderLayout());
+        JPanel bottomPanel = new JPanel(new BorderLayout());
 
-        bottomPanel.add(sendBtn,BorderLayout.EAST);
-        bottomPanel.add(fileBtn,BorderLayout.WEST);
+        bottomPanel.add(sendBtn, BorderLayout.EAST);
+        bottomPanel.add(fileBtn, BorderLayout.WEST);
 
         Panel.add(inputField, BorderLayout.CENTER);
         Panel.add(bottomPanel, BorderLayout.EAST);
@@ -110,35 +110,35 @@ public class ChatFrame extends JFrame {
                                             chatArea.setCaretPosition(chatArea.getDocument().getLength());
                                         }
                                     }
-                                }else if (finalMsg.startsWith("[FILE] ")){
-                                    String[] parts=finalMsg.split(" ");
+                                } else if (finalMsg.startsWith("[FILE] ")) {
+                                    String[] parts = finalMsg.split(" ");
 
-                                    if (parts.length==5){
-                                        String senderName=parts[1];
-                                        String fileName=parts[2];
-                                        String fileSize=parts[3];
-                                        String saveFileName=parts[4];
-                                        String displayMsg="(文件) "+senderName+"发送了文件: "+fileName+"("+fileSize+" 字节)";
-                                        String oldCache=chatHistoryMap.getOrDefault(currentChat,"");
+                                    if (parts.length == 5) {
+                                        String senderName = parts[1];
+                                        String fileName = parts[2];
+                                        String fileSize = parts[3];
+                                        String saveFileName = parts[4];
+                                        String displayMsg = "(文件) " + senderName + "发送了文件: " + fileName + "(" + fileSize + " 字节)";
+                                        String oldCache = chatHistoryMap.getOrDefault(currentChat, "");
 
-                                        chatHistoryMap.put(currentChat,oldCache+displayMsg+"\n");
+                                        chatHistoryMap.put(currentChat, oldCache + displayMsg + "\n");
 
-                                        if (senderName.equals(currentChat)||"群聊".equals(currentChat)){
-                                            chatArea.append(displayMsg+"\n");
+                                        if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
+                                            chatArea.append(displayMsg + "\n");
                                             chatArea.setCaretPosition(chatArea.getDocument().getLength());
                                         }
-                                        if (!senderName.equals(name)){
-                                            int choice=JOptionPane.showConfirmDialog(ChatFrame.this,senderName+" 发送了文件: "+fileName+"\n是否接收? ","文件传输",JOptionPane.YES_NO_OPTION);
+                                        if (!senderName.equals(name)) {
+                                            int choice = JOptionPane.showConfirmDialog(ChatFrame.this, senderName + " 发送了文件: " + fileName + "\n是否接收? ", "文件传输", JOptionPane.YES_NO_OPTION);
 
 
-                                            if (choice==JOptionPane.YES_OPTION){
-                                                System.out.println("准备开始下载文件: "+saveFileName);
+                                            if (choice == JOptionPane.YES_OPTION) {
+                                                System.out.println("准备开始下载文件: " + saveFileName);
 
-                                                JFileChooser saveChooser=new JFileChooser();
+                                                JFileChooser saveChooser = new JFileChooser();
                                                 saveChooser.setSelectedFile(new File(fileName));
-                                                int saveResult=saveChooser.showSaveDialog(ChatFrame.this);
+                                                int saveResult = saveChooser.showSaveDialog(ChatFrame.this);
 
-                                                if (saveResult==JFileChooser.APPROVE_OPTION){
+                                                if (saveResult == JFileChooser.APPROVE_OPTION) {
                                                     File destFile = saveChooser.getSelectedFile();
 
                                                     new Thread(new Runnable() {
@@ -149,9 +149,9 @@ public class ChatFrame extends JFrame {
                                                             SwingUtilities.invokeLater(new Runnable() {
                                                                 @Override
                                                                 public void run() {
-                                                                    if (isDownload){
+                                                                    if (isDownload) {
                                                                         chatArea.append("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
-                                                                    }else {
+                                                                    } else {
                                                                         chatArea.append("(系统) 文件保存失败\n");
                                                                     }
                                                                     chatHistoryMap.put(currentChat, chatArea.getText());
@@ -218,20 +218,20 @@ public class ChatFrame extends JFrame {
         fileBtn.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                JFileChooser jFileChooser=new JFileChooser();
-                int result=jFileChooser.showOpenDialog(ChatFrame.this);
-                if (result==JFileChooser.APPROVE_OPTION){
-                    File selectedFile=jFileChooser.getSelectedFile();
-                    System.out.println("发送文件: "+selectedFile.getAbsolutePath());
+                JFileChooser jFileChooser = new JFileChooser();
+                int result = jFileChooser.showOpenDialog(ChatFrame.this);
+                if (result == JFileChooser.APPROVE_OPTION) {
+                    File selectedFile = jFileChooser.getSelectedFile();
+                    System.out.println("发送文件: " + selectedFile.getAbsolutePath());
                     new Thread(new Runnable() {
                         @Override
                         public void run() {
-                            FileSendTask.sendFile("127.0.0.1",9999,selectedFile,name,currentChat);
+                            FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, name, currentChat);
                             SwingUtilities.invokeLater(new Runnable() {
                                 @Override
                                 public void run() {
                                     chatArea.append("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
-                                    chatHistoryMap.put(currentChat,chatArea.getText());
+                                    chatHistoryMap.put(currentChat, chatArea.getText());
                                 }
                             });
                         }
