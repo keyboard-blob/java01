@@ -80,92 +80,11 @@ public class ChatFrame extends JFrame {
                     String msg;
                     while ((msg = in.readLine()) != null) {
                         final String finalMsg = msg;
+
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override
                             public void run() {
-                                if (finalMsg.startsWith("USERS ")) {
-                                    String namesSrt = finalMsg.substring(6);
-                                    listModel.clear();
-                                    listModel.addElement("群聊");
-                                    String[] nameList = namesSrt.split(",");
-                                    for (String n : nameList) {
-                                        if (!n.equals(name)) listModel.addElement(n);
-                                    }
-                                } else if (finalMsg.startsWith("(群聊消息)")) {
-                                    String oldCache = chatHistoryMap.getOrDefault("群聊", "");
-                                    chatHistoryMap.put("群聊", oldCache + finalMsg + "\n");
-                                    if ("群聊".equals(currentChat)) {
-                                        chatArea.append(finalMsg + "\n");
-                                        chatArea.setCaretPosition(chatArea.getDocument().getLength());
-                                    }
-                                } else if (finalMsg.startsWith("(私聊消息)")) {
-                                    String content = finalMsg.substring(6);
-                                    int idx = content.indexOf(":");
-                                    if (idx > -1) {
-                                        String sender = content.substring(0, idx);
-                                        String oldCache = chatHistoryMap.getOrDefault(sender, "");
-                                        chatHistoryMap.put(sender, oldCache + finalMsg + "\n");
-                                        if (sender.equals(currentChat)) {
-                                            chatArea.append(finalMsg + "\n");
-                                            chatArea.setCaretPosition(chatArea.getDocument().getLength());
-                                        }
-                                    }
-                                } else if (finalMsg.startsWith("[FILE]\u0001")) {
-                                    String[] parts = finalMsg.split("\u0001");
-
-                                    if (parts.length == 5) {
-                                        String senderName = parts[1];
-                                        String fileName = parts[2];
-                                        String fileSize = parts[3];
-                                        String saveFileName = parts[4];
-                                        String displayMsg = "(文件) " + senderName + "发送了文件: " + fileName + "(" + fileSize + " 字节)";
-                                        String oldCache = chatHistoryMap.getOrDefault(currentChat, "");
-
-                                        chatHistoryMap.put(currentChat, oldCache + displayMsg + "\n");
-
-                                        if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
-                                            chatArea.append(displayMsg + "\n");
-                                            chatArea.setCaretPosition(chatArea.getDocument().getLength());
-                                        }
-                                        if (!senderName.equals(name)) {
-                                            int choice = JOptionPane.showConfirmDialog(ChatFrame.this, senderName + " 发送了文件: " + fileName + "\n是否接收? ", "文件传输", JOptionPane.YES_NO_OPTION);
-
-
-                                            if (choice == JOptionPane.YES_OPTION) {
-                                                System.out.println("准备开始下载文件: " + saveFileName);
-
-                                                JFileChooser saveChooser = new JFileChooser();
-                                                saveChooser.setSelectedFile(new File(fileName));
-                                                int saveResult = saveChooser.showSaveDialog(ChatFrame.this);
-
-                                                if (saveResult == JFileChooser.APPROVE_OPTION) {
-                                                    File destFile = saveChooser.getSelectedFile();
-
-                                                    new Thread(new Runnable() {
-                                                        @Override
-                                                        public void run() {
-                                                            boolean isDownload = FileSendTask.downloadFile(host, filePort, saveFileName, destFile);
-
-                                                            SwingUtilities.invokeLater(new Runnable() {
-                                                                @Override
-                                                                public void run() {
-                                                                    if (isDownload) {
-                                                                        chatArea.append("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
-                                                                    } else {
-                                                                        chatArea.append("(系统) 文件保存失败\n");
-                                                                    }
-                                                                    chatHistoryMap.put(currentChat, chatArea.getText());
-                                                                }
-                                                            });
-                                                        }
-                                                    }).start();
-                                                }
-                                            }
-
-                                        }
-
-                                    }
-                                }
+                                processIncomingMessage(finalMsg);
                             }
                         });
                     }
@@ -254,5 +173,97 @@ public class ChatFrame extends JFrame {
         });
 
         setVisible(true);
+    }
+
+    // 处理接收到的消息（专门在 EDT 里跑）
+    private void processIncomingMessage(String msg) {
+        if (msg.startsWith("USERS ")) {
+            String namesSrt = msg.substring(6);
+            listModel.clear();
+            listModel.addElement("群聊");
+            String[] nameList = namesSrt.split(",");
+            for (String n : nameList) {
+                if (!n.equals(name)) listModel.addElement(n);
+            }
+        } else if (msg.startsWith("(群聊消息)")) {
+            String oldCache = chatHistoryMap.getOrDefault("群聊", "");
+            chatHistoryMap.put("群聊", oldCache + msg + "\n");
+            if ("群聊".equals(currentChat)) {
+                chatArea.append(msg + "\n");
+                chatArea.setCaretPosition(chatArea.getDocument().getLength());
+            }
+        } else if (msg.startsWith("(私聊消息)")) {
+            String content = msg.substring(6);
+            int idx = content.indexOf(":");
+            if (idx > -1) {
+                String sender = content.substring(0, idx);
+                String oldCache = chatHistoryMap.getOrDefault(sender, "");
+                chatHistoryMap.put(sender, oldCache + msg + "\n");
+                if (sender.equals(currentChat)) {
+                    chatArea.append(msg + "\n");
+                    chatArea.setCaretPosition(chatArea.getDocument().getLength());
+                }
+            }
+        } else if (msg.startsWith("[FILE]\u0001")) {
+            processIncomingFile(msg);
+        }
+    }
+
+    // 处理收到的文件消息：提示确认 -> 选保存位置 -> 后台线程下载
+    private void processIncomingFile(String msg) {
+        String[] parts = msg.split("\u0001");
+
+        if (parts.length == 5) {
+            String senderName = parts[1];
+            String fileName = parts[2];
+            String fileSize = parts[3];
+            String saveFileName = parts[4];
+            String displayMsg = "(文件) " + senderName + "发送了文件: " + fileName + "(" + fileSize + " 字节)";
+            String oldCache = chatHistoryMap.getOrDefault(currentChat, "");
+
+            chatHistoryMap.put(currentChat, oldCache + displayMsg + "\n");
+
+            if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
+                chatArea.append(displayMsg + "\n");
+                chatArea.setCaretPosition(chatArea.getDocument().getLength());
+            }
+            if (!senderName.equals(name)) {
+                int choice = JOptionPane.showConfirmDialog(ChatFrame.this, senderName + " 发送了文件: " + fileName + "\n是否接收? ", "文件传输", JOptionPane.YES_NO_OPTION);
+
+
+                if (choice == JOptionPane.YES_OPTION) {
+                    System.out.println("准备开始下载文件: " + saveFileName);
+
+                    JFileChooser saveChooser = new JFileChooser();
+                    saveChooser.setSelectedFile(new File(fileName));
+                    int saveResult = saveChooser.showSaveDialog(ChatFrame.this);
+
+                    if (saveResult == JFileChooser.APPROVE_OPTION) {
+                        File destFile = saveChooser.getSelectedFile();
+
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                boolean isDownload = FileSendTask.downloadFile(host, filePort, saveFileName, destFile);
+
+                                SwingUtilities.invokeLater(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (isDownload) {
+                                            chatArea.append("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
+                                        } else {
+                                            chatArea.append("(系统) 文件保存失败\n");
+                                        }
+                                        chatHistoryMap.put(currentChat, chatArea.getText());
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                }
+
+            }
+
+        }
     }
 }
