@@ -2,7 +2,6 @@ package socket.file;
 
 import java.io.*;
 import java.net.Socket;
-import java.net.UnknownHostException;
 
 public class FileSendTask {
     public static void sendFile(String host, int port, File file, String sender, String target) {

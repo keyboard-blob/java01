@@ -42,7 +42,7 @@ public class FileReceiveTask implements Runnable {
                     socket.close();
                     System.out.println("文件接收完毕，已保存为 " + savePath);
 
-                    String notifyMsg = "[FILE] " + sender + " " + fileName + " " + fileSize + " " + saveFileName;
+                    String notifyMsg = "[FILE]\u0001" + sender + "\u0001" + fileName + "\u0001" + fileSize + "\u0001" + saveFileName;
 
                     if ("群聊".equals(target)) {
                         for (PrintWriter p : ClientHandler.onlineClients.values()) p.println(notifyMsg);

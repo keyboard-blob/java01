@@ -110,8 +110,8 @@ public class ChatFrame extends JFrame {
                                             chatArea.setCaretPosition(chatArea.getDocument().getLength());
                                         }
                                     }
-                                } else if (finalMsg.startsWith("[FILE] ")) {
-                                    String[] parts = finalMsg.split(" ");
+                                } else if (finalMsg.startsWith("[FILE]\u0001")) {
+                                    String[] parts = finalMsg.split("\u0001");
 
                                     if (parts.length == 5) {
                                         String senderName = parts[1];
