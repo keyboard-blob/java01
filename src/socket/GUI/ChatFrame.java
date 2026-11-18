@@ -289,4 +289,16 @@ public class ChatFrame extends JFrame {
             e.printStackTrace();
         }
     }
+
+    @Override
+    public String getName() {
+        return name;
+    }
+
+    public String getCurrentChat() {return currentChat;}
+    public PrintWriter getOut() {return out;}
+    public JTextField getInputField() {return inputField;}
+    public JTextPane getChatPane() {return chatPane;}
+    public void saveHistory() {chatHistoryMap.put(currentChat, chatPane.getText());}
+    public Map<String, String> getChatHistoryMap() { return chatHistoryMap; }
 }
