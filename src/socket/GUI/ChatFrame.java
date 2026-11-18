@@ -66,17 +66,20 @@ public class ChatFrame extends JFrame {
         inputField = new JTextField();
 
         sendBtn = new JButton("发送");
+        JButton emojiBtn = new JButton("表情");
         JButton fileBtn = new JButton("发文件");
 
         JPanel bottomPanel = new JPanel(new BorderLayout());
 
         bottomPanel.add(sendBtn, BorderLayout.EAST);
+        bottomPanel.add(emojiBtn, BorderLayout.CENTER);
         bottomPanel.add(fileBtn, BorderLayout.WEST);
 
         Panel.add(inputField, BorderLayout.CENTER);
         Panel.add(bottomPanel, BorderLayout.EAST);
         add(Panel, BorderLayout.SOUTH);
 
+        //接收线程（thread）只管读，改控件必须回到界面线程（EDT）
         Thread receiveThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -114,52 +117,21 @@ public class ChatFrame extends JFrame {
             }
         });
 
-        sendBtn.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                String msg = inputField.getText();
-                if (!msg.isEmpty()) {
-                    if ("群聊".equals(currentChat)) {
-                        out.println(name + ":" + msg);
-                        appendToChatArea("(我) " + msg + "\n");
-                    } else {
-                        out.println(name + ":@" + currentChat + " " + msg);
-                        appendToChatArea("(我)" + name + ":" + msg + "\n");
-                    }
-                    chatHistoryMap.put(currentChat, chatPane.getText());
-                    inputField.setText("");
-                }
-            }
-        });
+        ChatActionListener actionListener = new ChatActionListener(this);
+
+        sendBtn.setActionCommand(ChatActionListener.SEND);
+        sendBtn.addActionListener(actionListener);
+
+        emojiBtn.setActionCommand(ChatActionListener.EMOJI);
+        emojiBtn.addActionListener(actionListener);
+
+        fileBtn.setActionCommand(ChatActionListener.FILE);
+        fileBtn.addActionListener(actionListener);
+
         inputField.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 sendBtn.doClick();
-            }
-        });
-
-        fileBtn.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                JFileChooser jFileChooser = new JFileChooser();
-                int result = jFileChooser.showOpenDialog(ChatFrame.this);
-                if (result == JFileChooser.APPROVE_OPTION) {
-                    File selectedFile = jFileChooser.getSelectedFile();
-                    System.out.println("发送文件: " + selectedFile.getAbsolutePath());
-                    new Thread(new Runnable() {
-                        @Override
-                        public void run() {
-                            FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, name, currentChat);
-                            SwingUtilities.invokeLater(new Runnable() {
-                                @Override
-                                public void run() {
-                                    appendToChatArea("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
-                                    chatHistoryMap.put(currentChat, chatPane.getText());
-                                }
-                            });
-                        }
-                    }).start();
-                }
             }
         });
 
@@ -210,6 +182,7 @@ public class ChatFrame extends JFrame {
         }
     }
 
+    //收到的文件消息：先确认，再选保存位置，最后交给后台线程（thread）下载
     private void processIncomingFile(String msg) {
         String[] parts = msg.split("\u0001");
 
@@ -266,7 +239,7 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    private void appendToChatArea(String text) {
+    public void appendToChatArea(String text) {
         try {
             javax.swing.text.Document doc = chatPane.getDocument();
             doc.insertString(doc.getLength(), text, null);
@@ -276,11 +249,11 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    private void appendImageToChatArea(ImageIcon icon){
+    private void appendImageToChatArea(ImageIcon icon) {
         StyledDocument doc = chatPane.getStyledDocument();
-        SimpleAttributeSet attrs=new SimpleAttributeSet();
+        SimpleAttributeSet attrs = new SimpleAttributeSet();
         try {
-            StyleConstants.setIcon(attrs,icon);
+            StyleConstants.setIcon(attrs, icon);
             doc.insertString(doc.getLength(), " ", attrs);
             doc.insertString(doc.getLength(), "\n", null);
             chatPane.setCaretPosition(doc.getLength());
