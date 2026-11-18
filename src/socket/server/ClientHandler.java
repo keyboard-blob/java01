@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+//每个客户端一条线程：先登录或注册，之后收发聊天消息
 public class ClientHandler implements Runnable {
     private Socket socket;
     private UserManager userManager;
@@ -17,6 +18,7 @@ public class ClientHandler implements Runnable {
         this.userManager = userManager;
     }
 
+    //在线表：昵称 → 输出流，用来广播和私聊
     public static Map<String, PrintWriter> onlineClients = new ConcurrentHashMap<>();
 
     @Override
@@ -27,6 +29,7 @@ public class ClientHandler implements Runnable {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8"));
             out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), "UTF-8"), true);
 
+            //第一个包决定身份：LOGIN 登录、REG 注册
             String firstLine = in.readLine();
             if (firstLine == null) return;
             if (firstLine.startsWith("LOGIN ")) {
@@ -88,6 +91,7 @@ public class ClientHandler implements Runnable {
                 }
                 String realMsg = clientMsg.substring(colonIndex + 1);
 
+                //@昵称 开头是私聊，其余都走群聊
                 if (realMsg.isEmpty()) continue;
                 if (realMsg.charAt(0) == ('@')) {
                     int spaceIndex = realMsg.indexOf(" ");
@@ -126,6 +130,7 @@ public class ClientHandler implements Runnable {
         }
     }
 
+    //把当前在线名单推给所有人
     private void broadcastUserList() {
         String userList = String.join(",", onlineClients.keySet());
         String msg = "USERS " + userList;

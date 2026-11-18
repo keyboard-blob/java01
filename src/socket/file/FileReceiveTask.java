@@ -6,6 +6,7 @@ import java.io.*;
 import java.net.ServerSocket;
 import java.net.Socket;
 
+//文件服务端：9999端口，处理上传和下载两种请求
 public class FileReceiveTask implements Runnable {
     @Override
     public void run() {
@@ -25,6 +26,7 @@ public class FileReceiveTask implements Runnable {
                     String fileName = dis.readUTF();
                     long fileSize = dis.readLong();
 
+                    //存成 server_发送人_文件名，避免重名覆盖
                     String saveFileName = sender + "_" + fileName;
                     String savePath = "server_" + saveFileName;
                     FileOutputStream fos = new FileOutputStream(savePath);
@@ -44,6 +46,7 @@ public class FileReceiveTask implements Runnable {
 
                     String notifyMsg = "[FILE]\u0001" + sender + "\u0001" + fileName + "\u0001" + fileSize + "\u0001" + saveFileName;
 
+                    //群聊广播给所有人，私聊只发给对方和发送者自己
                     if ("群聊".equals(target)) {
                         for (PrintWriter p : ClientHandler.onlineClients.values()) p.println(notifyMsg);
                     } else {

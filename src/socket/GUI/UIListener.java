@@ -6,6 +6,7 @@ import java.awt.event.ActionListener;
 import java.io.*;
 import java.net.Socket;
 
+//登录/注册按钮的监听器：连服务器、发命令、看回复
 public class UIListener implements ActionListener {
 
     private int port = 8888;
@@ -26,6 +27,7 @@ public class UIListener implements ActionListener {
         String name = nameField.getText();
         String password = new String(passwordField.getPassword());
 
+        //命令（command）就是按钮文字：登录 / 注册
         String command = e.getActionCommand();
 
         if (name.isEmpty() || password.isEmpty()) {

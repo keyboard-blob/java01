@@ -1,5 +1,6 @@
 package socket.client;
 
+//用户资料：昵称、密码、年龄、性别
 public class UserData {
 
     private String name;

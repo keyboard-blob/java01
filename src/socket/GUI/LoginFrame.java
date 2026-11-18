@@ -3,6 +3,7 @@ package socket.GUI;
 import javax.swing.*;
 import java.awt.*;
 
+//登录窗口：昵称、密码，加登录和注册两个按钮
 public class LoginFrame extends JFrame {
 
     private JTextField nameField;
@@ -34,6 +35,7 @@ public class LoginFrame extends JFrame {
         jPanel.add(loginBtn);
         jPanel.add(regBtn);
 
+        //一个监听器（listener）管两个按钮，靠按钮上的文字区分
         UIListener uiListener = new UIListener(nameField, passwordField, this);
 
         loginBtn.addActionListener(uiListener);

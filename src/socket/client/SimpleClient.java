@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.Socket;
 import java.util.Scanner;
 
+//命令行客户端：先登录或注册，成功后一条线程收消息、主线程发消息
 public class SimpleClient {
     public static void main(String[] args) {
         int port = 8888;
@@ -16,6 +17,7 @@ public class SimpleClient {
         BufferedReader in = null;
         boolean ifLogged = false;
 
+        //1登录 2注册，登录成功才跳出这个循环
         while (!ifLogged) {
             try {
                 System.out.println("1.登录 2.注册");
@@ -64,6 +66,7 @@ public class SimpleClient {
 
         System.out.println("成功进入聊天室");
 
+        //收消息单独开一条线程，主线程留着给人打字
         String chatName = finalName;
         BufferedReader finalIn = in;
         Thread thread = new Thread(new Runnable() {

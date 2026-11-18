@@ -3,6 +3,7 @@ package socket.file;
 import java.io.*;
 import java.net.Socket;
 
+//文件传输的客户端：上传和下载各一个方法
 public class FileSendTask {
     public static void sendFile(String host, int port, File file, String sender, String target) {
 
@@ -16,6 +17,7 @@ public class FileSendTask {
             DataOutputStream dos = new DataOutputStream(socket.getOutputStream());
             FileInputStream fis = new FileInputStream(file);
 
+            //先报名字和大小，再按4KB一块推内容
             dos.writeUTF("UPLOAD");
             dos.writeUTF(sender);
             dos.writeUTF(target);
@@ -46,6 +48,7 @@ public class FileSendTask {
             dos.writeUTF(saveFileNme);
             dos.flush();
 
+            //服务器回OK才真正开始收，按大小收够为止
             String status = dis.readUTF();
             if ("OK".equals(status)) {
                 long fileSize = dis.readLong();
