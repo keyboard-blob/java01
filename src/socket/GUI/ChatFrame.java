@@ -263,11 +263,7 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    @Override
-    public String getName() {
-        return name;
-    }
-
+    public String getUserName() {return name;}
     public String getCurrentChat() {return currentChat;}
     public PrintWriter getOut() {return out;}
     public JTextField getInputField() {return inputField;}

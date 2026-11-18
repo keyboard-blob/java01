@@ -47,11 +47,11 @@ public class ChatActionListener implements ActionListener {
             return;
         }
         if ("群聊".equals(frame.getCurrentChat())) {
-            frame.getOut().println(frame.getName() + ":" + msg);
+            frame.getOut().println(frame.getUserName() + ":" + msg);
             frame.appendToChatArea("(我) " + msg + "\n");
         } else {
-            frame.getOut().println(frame.getName() + ":@" + frame.getCurrentChat() + " " + msg);
-            frame.appendToChatArea("(我)" + frame.getName() + ":" + msg + "\n");
+            frame.getOut().println(frame.getUserName() + ":@" + frame.getCurrentChat() + " " + msg);
+            frame.appendToChatArea("(我)" + frame.getUserName() + ":" + msg + "\n");
         }
         frame.saveHistory();
         frame.getInputField().setText("");
@@ -69,7 +69,7 @@ public class ChatActionListener implements ActionListener {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, frame.getName(), frame.getCurrentChat());
+                FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, frame.getUserName(), frame.getCurrentChat());
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
