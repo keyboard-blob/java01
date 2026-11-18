@@ -17,7 +17,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.*;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class ChatFrame extends JFrame {
@@ -34,7 +36,7 @@ public class ChatFrame extends JFrame {
     private PrintWriter out;
     private JList<String> userList;
     private DefaultListModel<String> listModel;
-    private Map<String, String> chatHistoryMap = new HashMap<>();
+    private Map<String, List<ChatRecord>> chatHistoryMap = new HashMap<>();
     private String currentChat = "群聊";
 
     public ChatFrame(String name, Socket socket, BufferedReader in, PrintWriter out) {
@@ -51,6 +53,7 @@ public class ChatFrame extends JFrame {
 
         listModel = new DefaultListModel<>();
         userList = new JList<>(listModel);
+        if (listModel.getSize() > 0)userList.setSelectedIndex(0);
         JScrollPane userScrollPane = new JScrollPane(userList);
         userScrollPane.setPreferredSize(new Dimension(150, 0));
 
@@ -86,12 +89,12 @@ public class ChatFrame extends JFrame {
                 try {
                     String msg;
                     while ((msg = in.readLine()) != null) {
-                        final String finalMsg = msg;
+                        final String msg2 = msg;
 
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override
                             public void run() {
-                                processIncomingMessage(finalMsg);
+                                processIncomingMessage(msg2);
                             }
                         });
                     }
@@ -108,11 +111,20 @@ public class ChatFrame extends JFrame {
                 if (!e.getValueIsAdjusting()) {
                     String selected = userList.getSelectedValue();
                     if (selected == null) return;
-                    chatHistoryMap.put(currentChat, chatPane.getText());
+
                     currentChat = selected;
                     setTitle("聊天室 - " + name + " (当前: " + currentChat + ")");
-                    String history = chatHistoryMap.getOrDefault(currentChat, "");
-                    chatPane.setText(history);
+
+                    //重新渲染整个聊天界面：先清空，再按记录顺序重放
+                    chatPane.setText("");
+                    List<ChatRecord> history = chatHistoryMap.getOrDefault(currentChat, new ArrayList<>());
+                    for (ChatRecord record : history) {
+                        if (record.isImage) {
+                            appendImageToChatArea(record.image);
+                        } else {
+                            appendToChatArea(record.text);
+                        }
+                    }
                 }
             }
         });
@@ -152,7 +164,39 @@ public class ChatFrame extends JFrame {
     }
 
     private void processIncomingMessage(String msg) {
-        if (msg.startsWith("USERS ")) {
+        if (msg.contains("[EMOJI]")) {
+            int idx = msg.indexOf("[EMOJI]");
+            String emojiId = msg.substring(idx + 7).trim();
+            String prefix = msg.substring(0, idx);
+
+            //先判断这条表情属于哪个会话，别一股脑记进当前会话
+            String chatKey = currentChat;
+            if (msg.startsWith("(群聊消息)")) {
+                chatKey = "群聊";
+            } else if (msg.startsWith("(私聊消息)")) {
+                String content = msg.substring(6);
+                int colon = content.indexOf(":");
+                if (colon > -1) chatKey = content.substring(0, colon);
+            }
+
+            //文字部分进记录，表情图也进记录（重放时按顺序还原）
+            addRecord(chatKey, new ChatRecord(prefix));
+            ImageIcon icon = loadEmoji(emojiId);
+            if (icon != null) {
+                addRecord(chatKey, new ChatRecord(icon));
+            } else {
+                addRecord(chatKey, new ChatRecord("[表情]\n"));
+            }
+
+            if (chatKey.equals(currentChat)){
+                appendToChatArea(prefix);
+                if (icon != null) {
+                    appendImageToChatArea(icon);
+                } else {
+                    appendToChatArea("(系统)找不到表情:" + emojiId + "\n");
+                }
+            }
+        }else if (msg.startsWith("USERS ")) {
             String namesSrt = msg.substring(6);
             listModel.clear();
             listModel.addElement("群聊");
@@ -160,9 +204,11 @@ public class ChatFrame extends JFrame {
             for (String n : nameList) {
                 if (!n.equals(name)) listModel.addElement(n);
             }
+            if (userList.getSelectedIndex() == -1 || !listModel.contains(userList.getSelectedValue())) {
+                userList.setSelectedIndex(0);
+            }
         } else if (msg.startsWith("(群聊消息)")) {
-            String oldCache = chatHistoryMap.getOrDefault("群聊", "");
-            chatHistoryMap.put("群聊", oldCache + msg + "\n");
+            addRecord("群聊", new ChatRecord(msg + "\n"));
             if ("群聊".equals(currentChat)) {
                 appendToChatArea(msg + "\n");
             }
@@ -171,8 +217,7 @@ public class ChatFrame extends JFrame {
             int idx = content.indexOf(":");
             if (idx > -1) {
                 String sender = content.substring(0, idx);
-                String oldCache = chatHistoryMap.getOrDefault(sender, "");
-                chatHistoryMap.put(sender, oldCache + msg + "\n");
+                addRecord(sender, new ChatRecord(msg + "\n"));
                 if (sender.equals(currentChat)) {
                     appendToChatArea(msg + "\n");
                 }
@@ -192,9 +237,8 @@ public class ChatFrame extends JFrame {
             String fileSize = parts[3];
             String saveFileName = parts[4];
             String displayMsg = "(文件) " + senderName + "发送了文件: " + fileName + "(" + fileSize + " 字节)";
-            String oldCache = chatHistoryMap.getOrDefault(currentChat, "");
 
-            chatHistoryMap.put(currentChat, oldCache + displayMsg + "\n");
+            addRecord(currentChat, new ChatRecord(displayMsg + "\n"));
 
             if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
                 appendToChatArea(displayMsg + "\n");
@@ -222,11 +266,10 @@ public class ChatFrame extends JFrame {
                                     @Override
                                     public void run() {
                                         if (isDownload) {
-                                            appendToChatArea("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
+                                            appendLocalText("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
                                         } else {
-                                            appendToChatArea("(系统) 文件保存失败\n");
+                                            appendLocalText("(系统) 文件保存失败\n");
                                         }
-                                        chatHistoryMap.put(currentChat, chatPane.getText());
                                     }
                                 });
                             }
@@ -237,6 +280,19 @@ public class ChatFrame extends JFrame {
             }
 
         }
+    }
+
+    //往记录列表里塞一条
+    private void addRecord(String chatKey, ChatRecord record) {
+        List<ChatRecord> list = chatHistoryMap.getOrDefault(chatKey, new ArrayList<>());
+        list.add(record);
+        chatHistoryMap.put(chatKey, list);
+    }
+
+    //本地产生的文字（自己发的、系统提示）：显示出来并记进当前会话
+    public void appendLocalText(String text) {
+        appendToChatArea(text);
+        addRecord(currentChat, new ChatRecord(text));
     }
 
     public void appendToChatArea(String text) {
@@ -257,17 +313,116 @@ public class ChatFrame extends JFrame {
             doc.insertString(doc.getLength(), " ", attrs);
             doc.insertString(doc.getLength(), "\n", null);
             chatPane.setCaretPosition(doc.getLength());
-            chatPane.setCaretPosition(doc.getLength());
         } catch (BadLocationException e) {
             e.printStackTrace();
         }
     }
 
-    public String getUserName() {return name;}
-    public String getCurrentChat() {return currentChat;}
-    public PrintWriter getOut() {return out;}
-    public JTextField getInputField() {return inputField;}
-    public JTextPane getChatPane() {return chatPane;}
-    public void saveHistory() {chatHistoryMap.put(currentChat, chatPane.getText());}
-    public Map<String, String> getChatHistoryMap() { return chatHistoryMap; }
+    //只负责把表情画到界面上，不碰记录（重放历史时也走这里）
+    public void showEmojiOnUi(String emojiId) {
+        ImageIcon icon = loadEmoji(emojiId);
+        if (icon == null) {
+            appendToChatArea("(系统)找不到表情:emoji/" + emojiId + ".jpg\n");
+            return;
+        }
+        appendImageToChatArea(icon);
+    }
+
+    private ImageIcon loadEmoji(String emojiId) {
+        String path = "emoji/" + emojiId + ".jpg";
+        ImageIcon icon = new ImageIcon(path);
+        if (icon.getIconWidth() <= 0) {
+            return null;
+        }
+        icon.setImage(icon.getImage().getScaledInstance(50, 50, Image.SCALE_SMOOTH));
+        return icon;
+    }
+
+    public void showImagePicker() {
+        JDialog dialog = new JDialog(this, "选择表情", true);
+        dialog.setLayout(new FlowLayout());
+
+        String[] emojiIds = {"1", "2", "3"};
+        for (String id : emojiIds) {
+            ImageIcon icon = new ImageIcon("emoji/" + id + ".jpg");
+            if (icon.getIconWidth() > 0) {
+                icon.setImage(icon.getImage().getScaledInstance(40, 40, Image.SCALE_SMOOTH));
+                JButton button = new JButton(icon);
+                button.setPreferredSize(new Dimension(50, 50));
+                button.addActionListener(new ActionListener() {
+                    @Override
+                    public void actionPerformed(ActionEvent e) {
+                        sendEmojiById(id);
+                        dialog.dispose();
+                    }
+                });
+                dialog.add(button);
+            }
+        }
+        dialog.pack();
+        dialog.setLocationRelativeTo(null);
+        dialog.setVisible(true);
+    }
+
+    //自己发一个表情：先发给服务器，再显示 + 只在这里存一次记录
+    public void sendEmojiById(String id) {
+        String prefix = "(我) " + name + ":";
+        if ("群聊".equals(currentChat)) out.println(name + ":[EMOJI]" + id);
+        else out.println(name + ":@" + currentChat + " [EMOJI]" + id);
+
+        appendToChatArea(prefix);
+        addRecord(currentChat, new ChatRecord(prefix));
+
+        ImageIcon icon = loadEmoji(id);
+        if (icon != null) {
+            appendImageToChatArea(icon);
+            addRecord(currentChat, new ChatRecord(icon));
+        } else {
+            appendToChatArea("(系统)找不到表情:emoji/" + id + ".jpg\n");
+        }
+    }
+
+    public String getUserName() {
+        return name;
+    }
+
+    public String getCurrentChat() {
+        return currentChat;
+    }
+
+    public PrintWriter getOut() {
+        return out;
+    }
+
+    public JTextField getInputField() {
+        return inputField;
+    }
+
+    public JTextPane getChatPane() {
+        return chatPane;
+    }
+
+    public Map<String, List<ChatRecord>> getChatHistoryMap() {
+        return chatHistoryMap;
+    }
+
+    @Override
+    public String getName() {
+        return name;
+    }
+}
+
+class ChatRecord{
+    String text;
+    ImageIcon image;
+    boolean isImage;
+
+    public ChatRecord(String text) {
+        this.text = text;
+        this.isImage = false;
+    }
+    public ChatRecord(ImageIcon image) {
+        this.image = image;
+        this.isImage = true;
+    }
 }
