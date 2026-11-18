@@ -10,9 +10,9 @@ import java.io.File;
 //按钮监听器：发送、发文件、表情三个按钮共用，靠动作命令（actionCommand）区分
 public class ChatActionListener implements ActionListener {
 
-    public static final String SEND = "send";
-    public static final String FILE = "file";
-    public static final String EMOJI = "emoji";
+    public static final String SEND = "发送";
+    public static final String FILE = "文件";
+    public static final String EMOJI = "表情";
 
     private final ChatFrame frame;
 
@@ -48,12 +48,11 @@ public class ChatActionListener implements ActionListener {
         }
         if ("群聊".equals(frame.getCurrentChat())) {
             frame.getOut().println(frame.getUserName() + ":" + msg);
-            frame.appendToChatArea("(我) " + msg + "\n");
+            frame.appendLocalText("(我) " + msg + "\n");
         } else {
             frame.getOut().println(frame.getUserName() + ":@" + frame.getCurrentChat() + " " + msg);
-            frame.appendToChatArea("(我)" + frame.getUserName() + ":" + msg + "\n");
+            frame.appendLocalText("(我)" + frame.getUserName() + ":" + msg + "\n");
         }
-        frame.saveHistory();
         frame.getInputField().setText("");
     }
 
@@ -73,8 +72,7 @@ public class ChatActionListener implements ActionListener {
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
-                        frame.appendToChatArea("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
-                        frame.saveHistory();
+                        frame.appendLocalText("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
                     }
                 });
             }
@@ -82,9 +80,6 @@ public class ChatActionListener implements ActionListener {
     }
 
     private void sendEmoji() {
-        String emojiId = JOptionPane.showInputDialog(frame, "输入表情编号:");
-        if (emojiId != null && !emojiId.trim().isEmpty()) {
-            System.out.println("准备发送表情: " + emojiId);
-        }
+        frame.showImagePicker();
     }
 }
