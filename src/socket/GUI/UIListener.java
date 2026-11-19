@@ -10,12 +10,13 @@ import java.net.Socket;
 public class UIListener implements ActionListener {
 
     private int port = 8888;
-    private String host = "127.0.0.1";
+    private JTextField hostField;
     private JTextField nameField;
     private JPasswordField passwordField;
     private JFrame jFrame;
 
-    public UIListener(JTextField nameField, JPasswordField passwordField, JFrame jFrame) {
+    public UIListener(JTextField hostField, JTextField nameField, JPasswordField passwordField, JFrame jFrame) {
+        this.hostField = hostField;
         this.nameField = nameField;
         this.passwordField = passwordField;
         this.jFrame = jFrame;
@@ -23,6 +24,12 @@ public class UIListener implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent e) {
+
+        //服务器地址留空就按本机处理
+        String host = hostField.getText().trim();
+        if (host.isEmpty()) {
+            host = "127.0.0.1";
+        }
 
         String name = nameField.getText();
         String password = new String(passwordField.getPassword());
@@ -49,7 +56,7 @@ public class UIListener implements ActionListener {
                 if ("登录成功".equals(reply)) {
                     JOptionPane.showMessageDialog(jFrame, reply);
                     jFrame.dispose();
-                    new ChatFrame(name, socket, in, out);
+                    new ChatFrame(name, host, socket, in, out);
                 } else {
                     JOptionPane.showMessageDialog(jFrame, reply);
                     socket.close();

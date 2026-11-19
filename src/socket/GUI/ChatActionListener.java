@@ -69,7 +69,7 @@ public class ChatActionListener implements ActionListener {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, frame.getUserName(), frame.getCurrentChat(), new FileSendTask.ProgressCallback() {
+                FileSendTask.sendFile(frame.getHost(), 9999, selectedFile, frame.getUserName(), frame.getCurrentChat(), new FileSendTask.ProgressCallback() {
                     @Override
                     public void onProgress(int percent) {
                         SwingUtilities.invokeLater(new Runnable() {
