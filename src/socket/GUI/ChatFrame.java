@@ -24,7 +24,7 @@ import java.util.Map;
 
 public class ChatFrame extends JFrame {
 
-    String host = "127.0.0.1";
+    private String host;
     int filePort = 9999;
 
     private JTextPane chatPane;
@@ -39,8 +39,9 @@ public class ChatFrame extends JFrame {
     private Map<String, List<ChatRecord>> chatHistoryMap = new HashMap<>();
     private String currentChat = "群聊";
 
-    public ChatFrame(String name, Socket socket, BufferedReader in, PrintWriter out) {
+    public ChatFrame(String name, String host, Socket socket, BufferedReader in, PrintWriter out) {
         this.name = name;
+        this.host = host;
         this.socket = socket;
         this.in = in;
         this.out = out;
@@ -360,10 +361,21 @@ public class ChatFrame extends JFrame {
         JDialog dialog = new JDialog(this, "选择表情", true);
         dialog.setLayout(new FlowLayout());
 
-        String[] emojiIds = {"1", "2", "3","4","5"};
-        for (String id : emojiIds) {
-            ImageIcon icon = new ImageIcon("emoji/" + id + ".jpg");
-            if (icon.getIconWidth() > 0) {
+        //自动扫描 emoji 目录，有几个显示几个（支持 jpg 和 png）
+        File[] files = new File("emoji").listFiles();
+        int count = 0;
+        if (files != null) {
+            for (File file : files) {
+                String fileName = file.getName();
+                int dot = fileName.lastIndexOf('.');
+                if (dot <= 0) continue;
+                String ext = fileName.substring(dot + 1).toLowerCase();
+                if (!"jpg".equals(ext) && !"png".equals(ext)) continue;
+
+                final String id = fileName.substring(0, dot);
+                ImageIcon icon = new ImageIcon(file.getPath());
+                if (icon.getIconWidth() <= 0) continue;
+
                 icon.setImage(icon.getImage().getScaledInstance(40, 40, Image.SCALE_SMOOTH));
                 JButton button = new JButton(icon);
                 button.setPreferredSize(new Dimension(50, 50));
@@ -375,7 +387,13 @@ public class ChatFrame extends JFrame {
                     }
                 });
                 dialog.add(button);
+                count++;
             }
+        }
+
+        if (count == 0) {
+            JOptionPane.showMessageDialog(this, "没找到表情图（emoji 目录）");
+            return;
         }
         dialog.pack();
         dialog.setLocationRelativeTo(null);
@@ -406,6 +424,10 @@ public class ChatFrame extends JFrame {
 
     public String getCurrentChat() {
         return currentChat;
+    }
+
+    public String getHost() {
+        return host;
     }
 
     public PrintWriter getOut() {
