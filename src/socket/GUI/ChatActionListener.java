@@ -65,18 +65,31 @@ public class ChatActionListener implements ActionListener {
         }
         File selectedFile = chooser.getSelectedFile();
         System.out.println("发送文件: " + selectedFile.getAbsolutePath());
+        ProgressDialog progressDialog=new ProgressDialog(frame,"正在上传文件...");
         new Thread(new Runnable() {
             @Override
             public void run() {
-                FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, frame.getUserName(), frame.getCurrentChat());
+                FileSendTask.sendFile("127.0.0.1", 9999, selectedFile, frame.getUserName(), frame.getCurrentChat(), new FileSendTask.ProgressCallback() {
+                    @Override
+                    public void onProgress(int percent) {
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override
+                            public void run() {
+                                progressDialog.updateProgress(percent);
+                            }
+                        });
+                    }
+                });
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
+                        progressDialog.dispose();
                         frame.appendLocalText("(系统)成功发送了文件：" + selectedFile.getName() + "\n");
                     }
                 });
             }
         }).start();
+        progressDialog.setVisible(true);
     }
 
     private void sendEmoji() {

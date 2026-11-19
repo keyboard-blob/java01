@@ -231,16 +231,21 @@ public class ChatFrame extends JFrame {
     private void processIncomingFile(String msg) {
         String[] parts = msg.split("\u0001");
 
-        if (parts.length == 5) {
-            String senderName = parts[1];
-            String fileName = parts[2];
-            String fileSize = parts[3];
-            String saveFileName = parts[4];
+        if (parts.length == 6) {
+            String target = parts[1];
+            String senderName = parts[2];
+            String fileName = parts[3];
+            String fileSize = parts[4];
+            String saveFileName = parts[5];
             String displayMsg = "(文件) " + senderName + "发送了文件: " + fileName + "(" + fileSize + " 字节)";
 
-            addRecord(currentChat, new ChatRecord(displayMsg + "\n"));
+            String chatKey;
+            if ("群聊".equals(target)) chatKey = "群聊";
+            else chatKey = senderName.equals(name)?target:senderName;
 
-            if (senderName.equals(currentChat) || "群聊".equals(currentChat)) {
+            addRecord(chatKey, new ChatRecord(displayMsg + "\n"));
+
+            if (chatKey.equals(currentChat)) {
                 appendToChatArea(displayMsg + "\n");
             }
             if (!senderName.equals(name)) {
@@ -257,14 +262,26 @@ public class ChatFrame extends JFrame {
                     if (saveResult == JFileChooser.APPROVE_OPTION) {
                         File destFile = saveChooser.getSelectedFile();
 
+                        ProgressDialog downloadDialog = new ProgressDialog(ChatFrame.this, "正在下载文件...");
+
                         new Thread(new Runnable() {
                             @Override
                             public void run() {
-                                boolean isDownload = FileSendTask.downloadFile(host, filePort, saveFileName, destFile);
-
+                                boolean isDownload = FileSendTask.downloadFile(host, filePort, saveFileName, destFile, new FileSendTask.ProgressCallback() {
+                                    @Override
+                                    public void onProgress(int percent) {
+                                        SwingUtilities.invokeLater(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                downloadDialog.updateProgress(percent);
+                                            }
+                                        });
+                                    }
+                                });
                                 SwingUtilities.invokeLater(new Runnable() {
                                     @Override
                                     public void run() {
+                                        downloadDialog.dispose();
                                         if (isDownload) {
                                             appendLocalText("(系统) 文件已保存至：" + destFile.getAbsolutePath() + "\n");
                                         } else {
@@ -274,6 +291,7 @@ public class ChatFrame extends JFrame {
                                 });
                             }
                         }).start();
+                        downloadDialog.setVisible(true);
                     }
                 }
 
@@ -342,7 +360,7 @@ public class ChatFrame extends JFrame {
         JDialog dialog = new JDialog(this, "选择表情", true);
         dialog.setLayout(new FlowLayout());
 
-        String[] emojiIds = {"1", "2", "3"};
+        String[] emojiIds = {"1", "2", "3","4","5"};
         for (String id : emojiIds) {
             ImageIcon icon = new ImageIcon("emoji/" + id + ".jpg");
             if (icon.getIconWidth() > 0) {
@@ -404,11 +422,6 @@ public class ChatFrame extends JFrame {
 
     public Map<String, List<ChatRecord>> getChatHistoryMap() {
         return chatHistoryMap;
-    }
-
-    @Override
-    public String getName() {
-        return name;
     }
 }
 

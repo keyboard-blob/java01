@@ -5,7 +5,7 @@ import java.net.Socket;
 
 //文件传输的客户端，上传和下载各一个方法
 public class FileSendTask {
-    public static void sendFile(String host, int port, File file, String sender, String target) {
+    public static void sendFile(String host, int port, File file, String sender, String target, ProgressCallback callback) {
 
         if (!file.exists()) {
             System.out.println("根本不存在这个文件");
@@ -23,11 +23,21 @@ public class FileSendTask {
             dos.writeUTF(target);
             dos.writeUTF(file.getName());
             dos.writeLong(file.length());
+            long totalSize = file.length();
+            dos.writeLong(totalSize);
             dos.flush();
 
             byte[] buffer = new byte[4096];
+            long totalRead=0;
             int length;
-            while ((length = fis.read(buffer)) > 0) dos.write(buffer, 0, length);
+            while ((length = fis.read(buffer)) > 0) {
+                dos.write(buffer, 0, length);
+                totalRead+=length;
+
+                if (callback!=null){
+                    callback.onProgress((int)(totalRead*100/totalSize));
+                }
+            }
             dos.flush();
 
             System.out.println("文件发送完毕" + file.getName());
@@ -37,7 +47,7 @@ public class FileSendTask {
         }
     }
 
-    public static boolean downloadFile(String host, int port, String saveFileNme, File destFile) {
+    public static boolean downloadFile(String host, int port, String saveFileNme, File destFile, ProgressCallback callback) {
 
         try {
             Socket socket = new Socket(host, port);
@@ -59,6 +69,9 @@ public class FileSendTask {
                 while (totalRead < fileSize && (length = dis.read(buffer)) != -1) {
                     fos.write(buffer, 0, length);
                     totalRead += length;
+                    if (callback!=null){
+                        callback.onProgress((int)(totalRead*100/fileSize));
+                    }
                 }
                 fos.close();
                 System.out.println("文件下载成功：" + destFile.getAbsolutePath());
@@ -70,5 +83,9 @@ public class FileSendTask {
             e.printStackTrace();
             return false;
         }
+    }
+
+    public interface ProgressCallback {
+        void onProgress(int percent);
     }
 }

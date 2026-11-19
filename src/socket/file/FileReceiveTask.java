@@ -44,7 +44,7 @@ public class FileReceiveTask implements Runnable {
                     socket.close();
                     System.out.println("文件接收完毕，已保存为 " + savePath);
 
-                    String notifyMsg = "[FILE]\u0001" + sender + "\u0001" + fileName + "\u0001" + fileSize + "\u0001" + saveFileName;
+                    String notifyMsg = "[FILE]\u0001" + target + "\u0001" +sender + "\u0001" + fileName + "\u0001" + fileSize + "\u0001" + saveFileName;
 
                     //群聊广播给所有人，私聊只发给对方和发送者自己
                     if ("群聊".equals(target)) {
