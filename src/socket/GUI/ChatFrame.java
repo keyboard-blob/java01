@@ -82,7 +82,7 @@ public class ChatFrame extends JFrame {
         Panel.add(bottomPanel, BorderLayout.EAST);
         add(Panel, BorderLayout.SOUTH);
 
-        //接收线程（thread）只管读，改控件必须回到界面线程（EDT）
+        //接收线程只读不改（改控件必须回到界面线程）
         Thread receiveThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -115,7 +115,7 @@ public class ChatFrame extends JFrame {
                     currentChat = selected;
                     setTitle("聊天室 - " + name + " (当前: " + currentChat + ")");
 
-                    //重新渲染整个聊天界面：先清空，再按记录顺序重放
+                    //重新渲染整个聊天界面（先清空，再按记录顺序重放）
                     chatPane.setText("");
                     List<ChatRecord> history = chatHistoryMap.getOrDefault(currentChat, new ArrayList<>());
                     for (ChatRecord record : history) {
@@ -169,7 +169,7 @@ public class ChatFrame extends JFrame {
             String emojiId = msg.substring(idx + 7).trim();
             String prefix = msg.substring(0, idx);
 
-            //先判断这条表情属于哪个会话，别一股脑记进当前会话
+            //先判断这条表情属于哪个会话
             String chatKey = currentChat;
             if (msg.startsWith("(群聊消息)")) {
                 chatKey = "群聊";
@@ -227,7 +227,7 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    //收到的文件消息：先确认，再选保存位置，最后交给后台线程（thread）下载
+    //收到的文件消息先确认再选保存位置，最后交给后台线程下载
     private void processIncomingFile(String msg) {
         String[] parts = msg.split("\u0001");
 
@@ -289,7 +289,7 @@ public class ChatFrame extends JFrame {
         chatHistoryMap.put(chatKey, list);
     }
 
-    //本地产生的文字（自己发的、系统提示）：显示出来并记进当前会话
+    //本地产生的文字（自己发的、系统提示）显示出来并记进当前会话
     public void appendLocalText(String text) {
         appendToChatArea(text);
         addRecord(currentChat, new ChatRecord(text));
@@ -318,7 +318,7 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    //只负责把表情画到界面上，不碰记录（重放历史时也走这里）
+    //只负责把表情画到界面上（重放历史时也走这里）
     public void showEmojiOnUi(String emojiId) {
         ImageIcon icon = loadEmoji(emojiId);
         if (icon == null) {
@@ -364,7 +364,7 @@ public class ChatFrame extends JFrame {
         dialog.setVisible(true);
     }
 
-    //自己发一个表情：先发给服务器，再显示 + 只在这里存一次记录
+    //自己发一个表情：先发给服务器，再显示，在这里只存一次记录
     public void sendEmojiById(String id) {
         String prefix = "(我) " + name + ":";
         if ("群聊".equals(currentChat)) out.println(name + ":[EMOJI]" + id);

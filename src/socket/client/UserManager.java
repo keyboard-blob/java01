@@ -7,7 +7,7 @@ import java.util.Map;
 public class UserManager {
     private Map<String, UserData> userMap = new HashMap<>();
 
-    //注册（register）：昵称已存在就失败
+    //注册（昵称已存在就失败）
     public boolean register(UserData user) {
         if (userMap.containsKey(user.getName())) {
             return false;
@@ -16,7 +16,7 @@ public class UserManager {
         return true;
     }
 
-    //登录（login）：密码对得上才返回用户，否则返回空
+    //登录
     public UserData login(String name, String password) {
         UserData user = userMap.get(name);
         if (user == null) return null;
@@ -28,7 +28,7 @@ public class UserManager {
         return userMap.containsKey(name);
     }
 
-    //手动测试入口（main），正式跑起来用不到
+    //测试
     public static void main(String[] args) {
         UserManager manager = new UserManager();
 

@@ -18,7 +18,7 @@ public class SimpleServer {
 
         UserManager userManager = new UserManager();
 
-        //线程池（pool）最多10个客户端同时处理
+        //线程池（最多10个客户端同时处理）
         ExecutorService pool = Executors.newFixedThreadPool(10);
 
         try (ServerSocket serverSocket = new ServerSocket(8888);) {

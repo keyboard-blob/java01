@@ -26,7 +26,7 @@ public class FileReceiveTask implements Runnable {
                     String fileName = dis.readUTF();
                     long fileSize = dis.readLong();
 
-                    //存成 server_发送人_文件名，避免重名覆盖
+                    //存成“server_发送人_文件名”，避免重名覆盖
                     String saveFileName = sender + "_" + fileName;
                     String savePath = "server_" + saveFileName;
                     FileOutputStream fos = new FileOutputStream(savePath);

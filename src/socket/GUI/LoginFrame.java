@@ -35,7 +35,7 @@ public class LoginFrame extends JFrame {
         jPanel.add(loginBtn);
         jPanel.add(regBtn);
 
-        //一个监听器（listener）管两个按钮，靠按钮上的文字区分
+        //一个监听器（listener 实例）管两个按钮，靠按钮上的文字区分
         UIListener uiListener = new UIListener(nameField, passwordField, this);
 
         loginBtn.addActionListener(uiListener);

@@ -6,7 +6,7 @@ import java.awt.event.ActionListener;
 import java.io.*;
 import java.net.Socket;
 
-//登录/注册按钮的监听器：连服务器、发命令、看回复
+//登录、注册按钮的监听器：连服务器、发命令、看回复
 public class UIListener implements ActionListener {
 
     private int port = 8888;

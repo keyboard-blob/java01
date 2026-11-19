@@ -29,7 +29,7 @@ public class ClientHandler implements Runnable {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8"));
             out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), "UTF-8"), true);
 
-            //第一个包决定身份：LOGIN 登录、REG 注册
+            //第一个包决定身份（LOGIN 登录、REG 注册）
             String firstLine = in.readLine();
             if (firstLine == null) return;
             if (firstLine.startsWith("LOGIN ")) {

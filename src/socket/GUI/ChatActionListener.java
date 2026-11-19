@@ -56,7 +56,7 @@ public class ChatActionListener implements ActionListener {
         frame.getInputField().setText("");
     }
 
-    //文件传输放后台线程，避免卡住界面（UI）
+    //文件传输放后台线程（避免卡住界面）
     private void sendFile() {
         JFileChooser chooser = new JFileChooser();
         int result = chooser.showOpenDialog(frame);
