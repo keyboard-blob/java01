@@ -2,6 +2,7 @@ package socket.GUI;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.File;
 
 //登录窗口：服务器地址、昵称、密码，加登录和注册两个按钮
 public class LoginFrame extends JFrame {
@@ -12,6 +13,9 @@ public class LoginFrame extends JFrame {
 
     public LoginFrame() {
         setTitle("聊天室 - 登录");
+        if (new File("icon.png").exists()) {
+            setIconImage(new ImageIcon("icon.png").getImage());
+        }
         setSize(300, 150);
         setDefaultCloseOperation(3);
         setLocationRelativeTo(null);

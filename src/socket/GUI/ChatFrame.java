@@ -45,6 +45,9 @@ public class ChatFrame extends JFrame {
         this.out = out;
 
         setTitle("聊天室 - " + name);
+        if (new File("icon.png").exists()) {
+            setIconImage(new ImageIcon("icon.png").getImage());
+        }
         setSize(new Dimension(500, 400));
         setDefaultCloseOperation(3);
         setLocationRelativeTo(null);
