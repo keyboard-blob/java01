@@ -17,9 +17,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.*;
 import java.net.Socket;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public class ChatFrame extends JFrame {
@@ -36,7 +34,7 @@ public class ChatFrame extends JFrame {
     private PrintWriter out;
     private JList<String> userList;
     private DefaultListModel<String> listModel;
-    private Map<String, List<ChatRecord>> chatHistoryMap = new HashMap<>();
+    private Map<String, ChatSession> chatHistoryMap = new HashMap<>();
     private String currentChat = "群聊";
 
     public ChatFrame(String name, String host, Socket socket, BufferedReader in, PrintWriter out) {
@@ -116,14 +114,14 @@ public class ChatFrame extends JFrame {
                     currentChat = selected;
                     setTitle("聊天室 - " + name + " (当前: " + currentChat + ")");
 
-                    //重新渲染整个聊天界面（先清空，再按记录顺序重放）
+                    //重新渲染整个聊天界面（先清空，再按顺序重放）
                     chatPane.setText("");
-                    List<ChatRecord> history = chatHistoryMap.getOrDefault(currentChat, new ArrayList<>());
-                    for (ChatRecord record : history) {
-                        if (record.isImage) {
-                            appendImageToChatArea(record.image);
+                    ChatSession session = chatHistoryMap.getOrDefault(currentChat, new ChatSession());
+                    for (ChatMessage message : session.getMessages()) {
+                        if (message.isImage) {
+                            appendImageToChatArea(message.image);
                         } else {
-                            appendToChatArea(record.text);
+                            appendToChatArea(message.text);
                         }
                     }
                 }
@@ -181,12 +179,12 @@ public class ChatFrame extends JFrame {
             }
 
             //文字部分进记录，表情图也进记录（重放时按顺序还原）
-            addRecord(chatKey, new ChatRecord(prefix));
+            session(chatKey).addText(prefix);
             ImageIcon icon = loadEmoji(emojiId);
             if (icon != null) {
-                addRecord(chatKey, new ChatRecord(icon));
+                session(chatKey).addImage(icon);
             } else {
-                addRecord(chatKey, new ChatRecord("[表情]\n"));
+                session(chatKey).addText("[表情]\n");
             }
 
             if (chatKey.equals(currentChat)){
@@ -209,7 +207,7 @@ public class ChatFrame extends JFrame {
                 userList.setSelectedIndex(0);
             }
         } else if (msg.startsWith("(群聊消息)")) {
-            addRecord("群聊", new ChatRecord(msg + "\n"));
+            session("群聊").addText(msg + "\n");
             if ("群聊".equals(currentChat)) {
                 appendToChatArea(msg + "\n");
             }
@@ -218,7 +216,7 @@ public class ChatFrame extends JFrame {
             int idx = content.indexOf(":");
             if (idx > -1) {
                 String sender = content.substring(0, idx);
-                addRecord(sender, new ChatRecord(msg + "\n"));
+                session(sender).addText(msg + "\n");
                 if (sender.equals(currentChat)) {
                     appendToChatArea(msg + "\n");
                 }
@@ -244,7 +242,7 @@ public class ChatFrame extends JFrame {
             if ("群聊".equals(target)) chatKey = "群聊";
             else chatKey = senderName.equals(name)?target:senderName;
 
-            addRecord(chatKey, new ChatRecord(displayMsg + "\n"));
+            session(chatKey).addText(displayMsg + "\n");
 
             if (chatKey.equals(currentChat)) {
                 appendToChatArea(displayMsg + "\n");
@@ -301,17 +299,15 @@ public class ChatFrame extends JFrame {
         }
     }
 
-    //往记录列表里塞一条
-    private void addRecord(String chatKey, ChatRecord record) {
-        List<ChatRecord> list = chatHistoryMap.getOrDefault(chatKey, new ArrayList<>());
-        list.add(record);
-        chatHistoryMap.put(chatKey, list);
+    //按会话名取会话，没有就新建一个
+    private ChatSession session(String chatKey) {
+        return chatHistoryMap.computeIfAbsent(chatKey, key -> new ChatSession());
     }
 
     //本地产生的文字（自己发的、系统提示）显示出来并记进当前会话
     public void appendLocalText(String text) {
         appendToChatArea(text);
-        addRecord(currentChat, new ChatRecord(text));
+        session(currentChat).addText(text);
     }
 
     public void appendToChatArea(String text) {
@@ -407,12 +403,12 @@ public class ChatFrame extends JFrame {
         else out.println(name + ":@" + currentChat + " [EMOJI]" + id);
 
         appendToChatArea(prefix);
-        addRecord(currentChat, new ChatRecord(prefix));
+        session(currentChat).addText(prefix);
 
         ImageIcon icon = loadEmoji(id);
         if (icon != null) {
             appendImageToChatArea(icon);
-            addRecord(currentChat, new ChatRecord(icon));
+            session(currentChat).addImage(icon);
         } else {
             appendToChatArea("(系统)找不到表情:emoji/" + id + ".jpg\n");
         }
@@ -442,22 +438,7 @@ public class ChatFrame extends JFrame {
         return chatPane;
     }
 
-    public Map<String, List<ChatRecord>> getChatHistoryMap() {
+    public Map<String, ChatSession> getChatHistoryMap() {
         return chatHistoryMap;
-    }
-}
-
-class ChatRecord{
-    String text;
-    ImageIcon image;
-    boolean isImage;
-
-    public ChatRecord(String text) {
-        this.text = text;
-        this.isImage = false;
-    }
-    public ChatRecord(ImageIcon image) {
-        this.image = image;
-        this.isImage = true;
     }
 }
