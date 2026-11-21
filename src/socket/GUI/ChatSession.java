@@ -31,3 +31,20 @@ public class ChatSession {
         messages.clear();
     }
 }
+
+//一条消息，要么是文字，要么是图片
+class ChatMessage {
+    String text;
+    ImageIcon image;
+    boolean isImage;
+
+    public ChatMessage(String text) {
+        this.text = text;
+        this.isImage = false;
+    }
+
+    public ChatMessage(ImageIcon image) {
+        this.image = image;
+        this.isImage = true;
+    }
+}
