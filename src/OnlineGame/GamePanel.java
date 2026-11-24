@@ -6,6 +6,9 @@ import java.awt.event.*;
 
 public class GamePanel extends JPanel implements KeyListener, MouseListener {
 
+    private int blockType = GameMap.DIRT;
+    private int mouseX;
+    private int mouseY;
     private int mapWidth = 20;
     private int mapHeigh = 20;
     private double playerX = 10;
@@ -16,6 +19,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
     private final double JUMP_POWER = -0.4;
     private boolean up, down, left, right;
     private boolean isJumping = false;
+    private boolean breakBlock = false;
+    private boolean plantBlock;
     private int blockSize = 30;
     private int playerWidth = (int) (0.5 * blockSize);
     private int playerHeight = (int) (1.9 * blockSize);
@@ -28,6 +33,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
         gameMap = new GameMap(mapWidth, mapHeigh);
         this.setFocusable(true);
         this.addKeyListener(this);
+        this.addMouseListener(this);
 
         new Timer(16, new ActionListener() {
             @Override
@@ -40,7 +46,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
 
     private void drawBlockOutline(Graphics g, int x, int y, int width, int heigh) {
         g.setColor(darkGray);
-        g.drawRect((x * blockSize) - 1, (y * blockSize) - 1, width, heigh);
+        g.drawRect((x * blockSize), (y * blockSize), width, heigh);
     }
 
     @Override
@@ -71,6 +77,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
     }
 
     private void updateGame() {
+        if (breakBlock) {
+            int gridX = mouseX / blockSize;
+            int gridY = mouseY / blockSize;
+            if (gridX >= 0 && gridX < mapWidth && gridY >= 0 && gridY < mapHeigh) {
+                if (gameMap.getBlock(gridX, gridY) != GameMap.AIR) {
+                    gameMap.setBlock(gridX, gridY, GameMap.AIR);
+                }
+            }
+        }
+        if (plantBlock){
+            int gridX = mouseX / blockSize;
+            int gridY = mouseY / blockSize;
+            if (gridX >= 0 && gridX < mapWidth && gridY >= 0 && gridY < mapHeigh) {
+                if (gameMap.getBlock(gridX, gridY) == GameMap.AIR) {
+                    gameMap.setBlock(gridX, gridY, blockType);
+                }
+            }
+        }
+
 //        if (up) playerY -= speed;
 //        if (down) playerY += speed;
         if (left) playerX -= speed;
@@ -124,8 +149,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
             right = true;
         }
         if (key == KeyEvent.VK_SPACE && !isJumping) {
-            velocityY = JUMP_POWER; // 给一个向上的力
+            velocityY = JUMP_POWER;
             isJumping = true;
+        }
+        if (key==KeyEvent.VK_1){
+            blockType=GameMap.DIRT;
+        }
+        if (key==KeyEvent.VK_2){
+            blockType=GameMap.GRASSBLOCK;
         }
     }
 
@@ -153,15 +184,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
 
     @Override
     public void mousePressed(MouseEvent e) {
+        mouseX = e.getX();
+        mouseY = e.getY();
         int mouse = e.getButton();
-        int mouseX=e.getX();
-        int mouseY=e.getY();
-//        if (mouse==MouseEvent.)
+        if (mouse == MouseEvent.BUTTON1) {
+            breakBlock = true;
+        } else {
+            plantBlock = true;
+        }
     }
 
     @Override
     public void mouseReleased(MouseEvent e) {
-
+        int mouse = e.getButton();
+        if (mouse == MouseEvent.BUTTON1) {
+            breakBlock = false;
+        } else {
+            plantBlock = false;
+        }
     }
 
     @Override
