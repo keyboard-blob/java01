@@ -86,7 +86,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
                 }
             }
         }
-        if (plantBlock){
+        if (plantBlock) {
             int gridX = mouseX / blockSize;
             int gridY = mouseY / blockSize;
             if (gridX >= 0 && gridX < mapWidth && gridY >= 0 && gridY < mapHeigh) {
@@ -152,11 +152,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener {
             velocityY = JUMP_POWER;
             isJumping = true;
         }
-        if (key==KeyEvent.VK_1){
-            blockType=GameMap.DIRT;
+        if (key == KeyEvent.VK_1) {
+            blockType = GameMap.DIRT;
         }
-        if (key==KeyEvent.VK_2){
-            blockType=GameMap.GRASSBLOCK;
+        if (key == KeyEvent.VK_2) {
+            blockType = GameMap.GRASSBLOCK;
         }
     }
 

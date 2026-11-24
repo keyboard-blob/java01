@@ -13,11 +13,11 @@ public class GameMap {
 
         for (int x = 0; x < mapWidth; x++) {
             for (int y = 0; y < mapHeigh; y++) {
-                if (y<5){
+                if (y < 5) {
                     map[x][y] = AIR;
-                }else if (y==5){
+                } else if (y == 5) {
                     map[x][y] = GRASSBLOCK;
-                }else if (y>5){
+                } else if (y > 5) {
                     map[x][y] = DIRT;
                 }
             }
@@ -25,7 +25,7 @@ public class GameMap {
     }
 
     public int getBlock(int x, int y) {
-        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length){
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
             return -1;
         }
         return map[x][y];
