@@ -273,7 +273,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
 
         velocityY += GRAVITY;
-        playerY += velocityY;
+        double nextY = playerY + velocityY;
+
+        if (velocityY < 0) {
+            int nextHeadGridY = (int) Math.floor(nextY - 1.9);
+            int nextLeftGridX = (int) Math.floor(playerX);
+            int nextRightGridX = (int) Math.floor(playerX + 0.49);
+
+            if (isSolid(nextLeftGridX, nextHeadGridY) || isSolid(nextRightGridX, nextHeadGridY)) {
+                playerY = nextHeadGridY + 1 + 1.9;
+                velocityY = 0;
+            } else {
+                playerY = nextY;
+            }
+        } else {
+            playerY = nextY;
+        }
 
         int footGridY = (int) playerY;
 
