@@ -62,6 +62,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }).start();
     }
 
+    private boolean isSolid(int gridX, int gridY) {
+        return gameMap.getBlock(gridX, gridY) != GameMap.AIR;
+    }
+
     private void drawBlock(Graphics g, int x, int y, int layer, int blockType) {
         if (blockType == GameMap.AIR) return;
 
@@ -75,14 +79,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             g.setColor(blockColor);
             g.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
 
-            if (layer == 0) {
+            if (layer == 0&&currentLayer==0) {
+                g.setColor(darkGray);
+            }else if (layer==1&&currentLayer==1){
                 g.setColor(darkGray);
             } else if (layer == 1) {
                 g.setColor(transGray);
             } else {
                 g.setColor(veryTransGray);
             }
-
             g.drawRect((x * blockSize), (y * blockSize), blockSize, blockSize);
 
         } else if (blockType == GameMap.GRASSBLOCK) {
@@ -101,7 +106,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             g.setColor(grassColor);
             g.fillRect(x * blockSize, y * blockSize, blockSize, blockSize / 3);
 
-            if (layer == 0) {
+            if (layer == 0&&currentLayer==0) {
+                g.setColor(darkGray);
+            }else if (layer==1&&currentLayer==1){
                 g.setColor(darkGray);
             } else if (layer == 1) {
                 g.setColor(transGray);
@@ -283,10 +290,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         } else {
             isJumping = true;
         }
-
-//        if (gameMap.getBlock((int)(playerX/blockSize),(int)((playerY-playerHeight)/blockSize))!=GameMap.AIR){
-//            velocityY = 0;
-//        }
     }
 
     private void updateGame() {
