@@ -4,7 +4,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 
-public class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotionListener {
+public class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotionListener, MouseWheelListener {
 
     private GameMap gameMap;
 
@@ -53,7 +53,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private static final Color COLOR_LINE_VERY_VERY_TRANS = new Color(50, 50, 50, 90);
     private static final Color COLOR_DIRT_DEEP = new Color(70, 35, 8);
     private static final Color COLOR_GRASS_DEEP = new Color(0, 72, 0);
-    private static final Color COLOR_LINE_DEEP = new Color(40, 20, 5);
+
+    //描边的查表：行是当前选中层，列是方块所在层，越远越淡
+    private static final Color[][] LINE_TABLE = {
+            {COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS, COLOR_LINE_VERY_VERY_TRANS},
+            {COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS},
+            {COLOR_LINE_VERY_TRANS, COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS},
+    };
 
     private final int MIN_MAX_BREAK_PROGRESS = 1;
     private final int LOW_MAX_BREAK_PROGRESS = 20;
@@ -76,6 +82,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addKeyListener(this);
         this.addMouseListener(this);
         this.addMouseMotionListener(this);
+        this.addMouseWheelListener(this);
 
         new Timer(16, new ActionListener() {
             @Override
@@ -96,60 +103,39 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int screenX = x * blockSize - (int) (cameraX * blockSize);
         int screenY = y * blockSize - (int) (cameraY * blockSize);
 
-        if (blockType == GameMap.DIRT) {
-            if (layer == 0) g.setColor(COLOR_DIRT_FG);
-            else if (layer == 1) g.setColor(COLOR_DIRT_MID);
-            else if (layer == 2) g.setColor(COLOR_DIRT_BG);
-            else g.setColor(COLOR_DIRT_DEEP);
+        if (blockType == GameMap.DIRT || blockType == GameMap.GRASSBLOCK) {
+            g.setColor(dirtColor(layer));
             g.fillRect(screenX, screenY, blockSize, blockSize);
 
-            if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 1 && currentLayer == 0) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 3 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_VERY_TRANS);
-            else if (layer == 0 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 2 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 3 && currentLayer == 1) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 0 && currentLayer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 1 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 3 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
+            if (blockType == GameMap.GRASSBLOCK) {
+                g.setColor(grassColor(layer));
+                g.fillRect(screenX, screenY, blockSize, blockSize / 3);
+            }
 
-            else g.setColor(COLOR_LINE_DEEP);
-
-            g.drawRect(screenX, screenY, blockSize, blockSize);
-
-        } else if (blockType == GameMap.GRASSBLOCK) {
-            if (layer == 0) g.setColor(COLOR_DIRT_FG);
-            else if (layer == 1) g.setColor(COLOR_DIRT_MID);
-            else if (layer == 2) g.setColor(COLOR_DIRT_BG);
-            else g.setColor(COLOR_DIRT_DEEP);
-            g.fillRect(screenX, screenY, blockSize, blockSize);
-
-            if (layer == 0) g.setColor(COLOR_GRASS_FG);
-            else if (layer == 1) g.setColor(COLOR_GRASS_MID);
-            else if (layer == 2) g.setColor(COLOR_GRASS_BG);
-            else g.setColor(COLOR_GRASS_DEEP);
-            g.fillRect(screenX, screenY, blockSize, blockSize / 3);
-
-            if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 1 && currentLayer == 0) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 3 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_VERY_TRANS);
-            else if (layer == 0 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 2 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 3 && currentLayer == 1) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 0 && currentLayer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
-            else if (layer == 1 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 3 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
-
-            else g.setColor(COLOR_LINE_DEEP);
-
+            g.setColor(lineColor(layer));
             g.drawRect(screenX, screenY, blockSize, blockSize);
         }
+    }
+
+    //泥土底色，层越深越暗
+    private static Color dirtColor(int layer) {
+        if (layer == 0) return COLOR_DIRT_FG;
+        else if (layer == 1) return COLOR_DIRT_MID;
+        else if (layer == 2) return COLOR_DIRT_BG;
+        else return COLOR_DIRT_DEEP;
+    }
+
+    //草皮那一条的颜色
+    private static Color grassColor(int layer) {
+        if (layer == 0) return COLOR_GRASS_FG;
+        else if (layer == 1) return COLOR_GRASS_MID;
+        else if (layer == 2) return COLOR_GRASS_BG;
+        else return COLOR_GRASS_DEEP;
+    }
+
+    //描边颜色，行是当前选中层，列是方块所在层，离选中层越远越淡
+    private Color lineColor(int layer) {
+        return LINE_TABLE[currentLayer][layer];
     }
 
     @Override
@@ -437,6 +423,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         } else if (mouse == MouseEvent.BUTTON3) {
             isRightMouseDown = true;
+        }
+    }
+
+    @Override
+    public void mouseWheelMoved(MouseWheelEvent e) {
+        int rotation=e.getWheelRotation();
+        if (rotation>0){
+            currentLayer++;
+            if (currentLayer>2)currentLayer=2;
+        }else if (rotation<0){
+            currentLayer--;
+            if (currentLayer<0)currentLayer=0;
         }
     }
 
