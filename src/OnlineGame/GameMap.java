@@ -8,10 +8,11 @@ public class GameMap {
     public static final int AIR = 0;
     public static final int DIRT = 1;
     public static final int GRASSBLOCK = 2;
+    public static final int LAYER_COUNT = 4;
 
     public GameMap(int mapWidth, int mapHeigh) {
 
-        map = new int[mapWidth][mapHeigh][3];
+        map = new int[mapWidth][mapHeigh][LAYER_COUNT];
 
         int[] surfaceHig = new int[mapWidth];
         int baseHig = mapHeigh/3;
@@ -42,6 +43,9 @@ public class GameMap {
                     map[x][y][1] = DIRT;
                     map[x][y][2] = DIRT;
                 }
+                //第四层是纯背景层，天空位置留空，地面以下才填深色泥土，切层到不了所以挖不掉
+                if (y < h) map[x][y][3] = AIR;
+                else map[x][y][3] = DIRT;
             }
         }
     }

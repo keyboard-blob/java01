@@ -13,8 +13,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int currentLayer = 0;
     private int mouseX;
     private int mouseY;
-    private int mapWidth = 20;
-    private int mapHeigh = 20;
+    private int mapWidth = 1000;
+    private int mapHeigh = 100;
     private int blockSize = 30;
     private int playerWidth = (int) (0.5 * blockSize);
     private int playerHeight = (int) (1.9 * blockSize);
@@ -22,6 +22,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int breakTargetY = -1;
     private int breakProgress = 0;
 
+    private double cameraX = 0;
+    private double cameraY = 0;
     private double playerX = 10;
     private double playerY = 3;
     private double speed = 0.2;
@@ -38,6 +40,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private Color darkGray = new Color(50, 50, 50);
     private Color transGray = new Color(50, 50, 50, 50);
     private Color veryTransGray = new Color(50, 50, 50, 75);
+    private static final Color COLOR_SKY = new Color(135, 206, 235);
+    private static final Color COLOR_DIRT_FG = new Color(139, 69, 19);
+    private static final Color COLOR_DIRT_MID = new Color(110, 55, 15);
+    private static final Color COLOR_DIRT_BG = new Color(90, 45, 10);
+    private static final Color COLOR_GRASS_FG = Color.green;
+    private static final Color COLOR_GRASS_MID = new Color(0, 130, 0);
+    private static final Color COLOR_GRASS_BG = new Color(0, 100, 0);
+    private static final Color COLOR_LINE_DARK = new Color(50, 50, 50);
+    private static final Color COLOR_LINE_TRANS = new Color(50, 50, 50, 50);
+    private static final Color COLOR_LINE_VERY_TRANS = new Color(50, 50, 50, 75);
+    private static final Color COLOR_DIRT_DEEP = new Color(70, 35, 8);
+    private static final Color COLOR_GRASS_DEEP = new Color(0, 72, 0);
+    private static final Color COLOR_LINE_DEEP = new Color(40, 20, 5);
 
     private final int MIN_MAX_BREAK_PROGRESS = 1;
     private final int LOW_MAX_BREAK_PROGRESS = 20;
@@ -45,6 +60,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private final int HIG_MAX_BREAK_PROGRESS = 60;
     private final int PRO_MAX_BREAK_PROGRESS = 120;
     private final int MAX_MAX_BREAK_PROGRESS = 600;
+
+    private int getGridX(int screenPixelX) {
+        return (int) (screenPixelX / (double) blockSize + cameraX);
+    }
+
+    private int getGridY(int screenPixelY) {
+        return (int) (screenPixelY / (double) blockSize + cameraY);
+    }
 
     public GamePanel() {
         gameMap = new GameMap(mapWidth, mapHeigh);
@@ -69,65 +92,67 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void drawBlock(Graphics g, int x, int y, int layer, int blockType) {
         if (blockType == GameMap.AIR) return;
 
-        Color blockColor = Color.BLACK;
+        int screenX = x * blockSize - (int) (cameraX * blockSize);
+        int screenY = y * blockSize - (int) (cameraY * blockSize);
 
         if (blockType == GameMap.DIRT) {
-            if (layer == 0) blockColor = new Color(139, 69, 19);
-            else if (layer == 1) blockColor = new Color(110, 55, 15);
-            else if (layer == 2) blockColor = new Color(90, 45, 10);
+            if (layer == 0) g.setColor(COLOR_DIRT_FG);
+            else if (layer == 1) g.setColor(COLOR_DIRT_MID);
+            else if (layer == 2) g.setColor(COLOR_DIRT_BG);
+            else g.setColor(COLOR_DIRT_DEEP);
+            g.fillRect(screenX, screenY, blockSize, blockSize);
 
-            g.setColor(blockColor);
-            g.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
+            if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else g.setColor(COLOR_LINE_DEEP);
 
-            if (layer == 0&&currentLayer==0) {
-                g.setColor(darkGray);
-            }else if (layer==1&&currentLayer==1){
-                g.setColor(darkGray);
-            } else if (layer == 1) {
-                g.setColor(transGray);
-            } else {
-                g.setColor(veryTransGray);
-            }
-            g.drawRect((x * blockSize), (y * blockSize), blockSize, blockSize);
+            g.drawRect(screenX, screenY, blockSize, blockSize);
 
         } else if (blockType == GameMap.GRASSBLOCK) {
-            if (layer == 0) blockColor = new Color(139, 69, 19);
-            else if (layer == 1) blockColor = new Color(110, 55, 15);
-            else if (layer == 2) blockColor = new Color(90, 45, 10);
+            if (layer == 0) g.setColor(COLOR_DIRT_FG);
+            else if (layer == 1) g.setColor(COLOR_DIRT_MID);
+            else if (layer == 2) g.setColor(COLOR_DIRT_BG);
+            else g.setColor(COLOR_DIRT_DEEP);
+            g.fillRect(screenX, screenY, blockSize, blockSize);
 
-            g.setColor(blockColor);
-            g.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
+            if (layer == 0) g.setColor(COLOR_GRASS_FG);
+            else if (layer == 1) g.setColor(COLOR_GRASS_MID);
+            else if (layer == 2) g.setColor(COLOR_GRASS_BG);
+            else g.setColor(COLOR_GRASS_DEEP);
+            g.fillRect(screenX, screenY, blockSize, blockSize / 3);
 
-            Color grassColor = Color.BLACK;
-            if (layer == 0) grassColor = Color.green;
-            else if (layer == 1) grassColor = new Color(0, 130, 0);
-            else if (layer == 2) grassColor = new Color(0, 100, 0);
+            if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else g.setColor(COLOR_LINE_DEEP);
 
-            g.setColor(grassColor);
-            g.fillRect(x * blockSize, y * blockSize, blockSize, blockSize / 3);
-
-            if (layer == 0&&currentLayer==0) {
-                g.setColor(darkGray);
-            }else if (layer==1&&currentLayer==1){
-                g.setColor(darkGray);
-            } else if (layer == 1) {
-                g.setColor(transGray);
-            } else {
-                g.setColor(veryTransGray);
-            }
-            g.drawRect((x * blockSize), (y * blockSize), blockSize, blockSize);
+            g.drawRect(screenX, screenY, blockSize, blockSize);
         }
     }
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
+
+        int gridX = getGridX(mouseX);
+        int gridY = getGridY(mouseY);
+
+        int startX = (int) Math.max(0, cameraX);
+        int endX = Math.min(mapWidth, (int) (cameraX + getWidth() / (double) blockSize + 1));
+        int startY = (int) Math.max(0, cameraY);
+        int endY = Math.min(mapHeigh, (int) (cameraY + getHeight() / (double) blockSize + 1));
+
         g.setColor(skyBlue);
         g.fillRect(0, 0, getWidth(), getHeight());
 
-        for (int layer = 2; layer >= 0; layer--) {
-            for (int x = 0; x < mapWidth; x++) {
-                for (int y = 0; y < mapHeigh; y++) {
+        for (int layer = GameMap.LAYER_COUNT - 1; layer >= 0; layer--) {
+            for (int x = startX; x < endX; x++) {
+                for (int y = startY; y < endY; y++) {
                     int blockType = gameMap.getBlock(x, y, layer);
                     drawBlock(g, x, y, layer, blockType);
                 }
@@ -142,28 +167,40 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 float percent = (float) breakProgress / maxProgress;
                 if (percent > 1.0f) percent = 1.0f;
                 g.setColor(new Color(0, 0, 0, (int) (percent * 180)));
-                g.fillRect(breakTargetX * blockSize, breakTargetY * blockSize, blockSize, blockSize);
+                int screenX = (int) ((breakTargetX - cameraX) * blockSize);
+                int screenY = (int) ((breakTargetY - cameraY) * blockSize);
+                g.fillRect(screenX, screenY, blockSize, blockSize);
             }
         }
 
         g.setColor(Color.RED);
-        int pixelX = (int) (playerX * blockSize);
-        int pixelY = (int) ((playerY - 1.9) * blockSize);
+        int pixelX = (int) ((playerX - cameraX) * blockSize);
+        int pixelY = (int) ((playerY - cameraY - 1.9) * blockSize);
         g.fillRect(pixelX, pixelY, playerWidth, playerHeight);
 
-        if (isValidGrid(mouseX / blockSize, mouseY / blockSize)) {
-            int gridX = mouseX / blockSize;
-            int gridY = mouseY / blockSize;
-
-            if (currentLayer == 0) {
-                g.setColor(Color.white);
-            } else if (gameMap.getBlock(gridX, gridY, 0) != GameMap.AIR) {
+        if (isValidGrid(gridX, gridY)) {
+            //下层被挡住的格子不能操作，框先标红
+            if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) {
                 g.setColor(Color.red);
-            } else {
+            } else if (currentLayer == 0) {
+                g.setColor(Color.white);
+            } else if (currentLayer == 1) {
                 g.setColor(new Color(255, 255, 0, 180));
+            } else {
+                g.setColor(new Color(0, 170, 255, 200));
             }
-            g.drawRect(((mouseX / blockSize) * blockSize), ((mouseY / blockSize) * blockSize), blockSize, blockSize);
+            int screenX = (int) ((gridX - cameraX) * blockSize);
+            int screenY = (int) ((gridY - cameraY) * blockSize);
+            g.drawRect(screenX, screenY, blockSize, blockSize);
         }
+    }
+
+    //当前层下面任意一层有方块，就说明这一格被挡住了
+    private boolean hasBlockBelow(int gridX, int gridY, int layer) {
+        for (int i = 0; i < layer; i++) {
+            if (gameMap.getBlock(gridX, gridY, i) != GameMap.AIR) return true;
+        }
+        return false;
     }
 
     private boolean isValidGrid(int x, int y) {
@@ -180,8 +217,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void breakBlock() {
         if (isLeftMouseDown) {
             boolean isBreak = false;
-            int currentGridX = mouseX / blockSize;
-            int currentGridY = mouseY / blockSize;
+            int currentGridX = getGridX(mouseX);
+            int currentGridY = getGridY(mouseY);
 
             int targetBlock = gameMap.getBlock(currentGridX, currentGridY, currentLayer);
 
@@ -191,7 +228,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
-            if (currentLayer == 1 && gameMap.getBlock(currentGridX, currentGridY, 0) != GameMap.AIR) {
+            if (currentLayer > 0 && hasBlockBelow(currentGridX, currentGridY, currentLayer)) {
                 breakProgress = 0;
                 breakTargetX = -1;
                 return;
@@ -221,12 +258,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     private void plantBlock() {
         if (isRightMouseDown) {
-            int gridX = mouseX / blockSize;
-            int gridY = mouseY / blockSize;
+            int gridX = getGridX(mouseX);
+            int gridY = getGridY(mouseY);
 
             if (!isValidGrid(gridX, gridY)) return;
 
-            if (currentLayer == 1 && gameMap.getBlock(gridX, gridY, 0) != GameMap.AIR) {
+            if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) {
                 return;
             }
 
@@ -305,6 +342,28 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         } else {
             isJumping = true;
         }
+
+        double screenGridWidth = getWidth() / (double) blockSize;
+        double screenGridHeight = getHeight() / (double) blockSize;
+
+        double targetCameraX = playerX - screenGridWidth / 2.0;
+        double targetCameraY = playerY - screenGridHeight / 2.0;
+
+        double maxCameraX = mapWidth - screenGridWidth;
+        double maxCameraY = mapHeigh - screenGridHeight;
+
+        if (targetCameraX < 0) targetCameraX = 0;
+        if (targetCameraY < 0) targetCameraY = 0;
+        if (targetCameraX > maxCameraX) targetCameraX = maxCameraX;
+        if (targetCameraY > maxCameraY) targetCameraY = maxCameraY;
+
+        cameraX += (targetCameraX - cameraX) * 0.1;
+        cameraY += (targetCameraY - cameraY) * 0.1;
+
+        if (cameraX < 0) cameraX = 0;
+        if (cameraY < 0) cameraY = 0;
+        if (cameraX > maxCameraX) cameraX = maxCameraX;
+        if (cameraY > maxCameraY) cameraY = maxCameraY;
     }
 
     private void updateGame() {
@@ -354,7 +413,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (mouse == MouseEvent.BUTTON1) {
             isLeftMouseDown = true;
         } else if (mouse == MouseEvent.BUTTON2) {
-            currentLayer = (currentLayer == 0) ? 1 : 0;
+            //0、1、2 三层可操作，第 3 层是纯背景底板，不参与切换
+            currentLayer++;
+            if (currentLayer > 2) {
+                currentLayer = 0;
+            }
         } else if (mouse == MouseEvent.BUTTON3) {
             isRightMouseDown = true;
         }
