@@ -1,5 +1,7 @@
 package OnlineGame;
 
+import java.util.Random;
+
 public class GameMap {
 
     private int[][][] map;
@@ -11,17 +13,31 @@ public class GameMap {
 
         map = new int[mapWidth][mapHeigh][3];
 
+        int[] surfaceHig = new int[mapWidth];
+        int baseHig = mapHeigh/3;
+        double currentHig = baseHig;
+        Random random= new Random();
+
+        for (int x=0;x<mapWidth;x++){
+            currentHig+=(random.nextDouble()-0.5)*2;
+            if (currentHig<10)currentHig=10;
+            if (currentHig>mapHeigh-10)currentHig=mapHeigh-10;
+
+            surfaceHig[x]=(int)currentHig;
+        }
+
         for (int x = 0; x < mapWidth; x++) {
+            int h=surfaceHig[x];
             for (int y = 0; y < mapHeigh; y++) {
-                if (y < 5) {
+                if (y < h) {
                     map[x][y][0] = AIR;
                     map[x][y][1] = AIR;
                     map[x][y][2] = AIR;
-                } else if (y == 5) {
+                } else if (y == h) {
                     map[x][y][0] = GRASSBLOCK;
-                    map[x][y][1] = GRASSBLOCK;
-                    map[x][y][2] = GRASSBLOCK;
-                } else if (y > 5) {
+                    map[x][y][1] = DIRT;
+                    map[x][y][2] = DIRT;
+                } else {
                     map[x][y][0] = DIRT;
                     map[x][y][1] = DIRT;
                     map[x][y][2] = DIRT;
