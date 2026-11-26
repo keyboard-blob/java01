@@ -35,24 +35,49 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private boolean isJumping = false;
     private boolean isLeftMouseDown = false;
     private boolean isRightMouseDown = false;
+    //天空
+    private static final Color SKY_BLUE = new Color(135, 206, 235);
 
-    private Color skyBlue = new Color(135, 206, 235);
-    private Color darkGray = new Color(50, 50, 50);
-    private Color transGray = new Color(50, 50, 50, 50);
-    private Color veryTransGray = new Color(50, 50, 50, 75);
-    private static final Color COLOR_SKY = new Color(135, 206, 235);
+    //泥土
     private static final Color COLOR_DIRT_FG = new Color(139, 69, 19);
     private static final Color COLOR_DIRT_MID = new Color(110, 55, 15);
     private static final Color COLOR_DIRT_BG = new Color(90, 45, 10);
+    private static final Color COLOR_DIRT_FAR = new Color(70, 35, 8);
+
+    //草方块的草部分
     private static final Color COLOR_GRASS_FG = Color.green;
     private static final Color COLOR_GRASS_MID = new Color(0, 130, 0);
     private static final Color COLOR_GRASS_BG = new Color(0, 100, 0);
+    private static final Color COLOR_GRASS_FAR = new Color(0, 72, 0);
+
+    //石头
+    private static final Color COLOR_STONE_FG = new Color(130, 130, 130);
+    private static final Color COLOR_STONE_MID = new Color(90, 90, 90);
+    private static final Color COLOR_STONE_BG = new Color(60, 60, 60);
+    private static final Color COLOR_STONE_FAR = new Color(35, 35, 35);
+
+    //木头
+    private static final Color COLOR_WOOD_FG = new Color(101, 67, 33);
+    private static final Color COLOR_WOOD_MID = new Color(70, 45, 20);
+    private static final Color COLOR_WOOD_BG = new Color(50, 30, 10);
+    private static final Color COLOR_WOOD_FAR = new Color(38, 25, 10);
+
+    //树叶
+    private static final Color COLOR_LEAVES_FG = new Color(34, 139, 34);
+    private static final Color COLOR_LEAVES_MID = new Color(20, 90, 20);
+    private static final Color COLOR_LEAVES_BG = new Color(10, 50, 10);
+    private static final Color COLOR_LEAVES_FAR = new Color(7, 37, 7);
+
+    private static final Color COLOR_PLANKS_FG = new Color(184, 148, 95);
+    private static final Color COLOR_PLANKS_MID = new Color(143, 110, 66);
+    private static final Color COLOR_PLANKS_BG = new Color(99, 78, 45);
+    private static final Color COLOR_PLANKS_FAR = new Color(70, 65, 40);
+
+    //方块描边
     private static final Color COLOR_LINE_DARK = new Color(50, 50, 50);
     private static final Color COLOR_LINE_TRANS = new Color(50, 50, 50, 50);
     private static final Color COLOR_LINE_VERY_TRANS = new Color(50, 50, 50, 75);
     private static final Color COLOR_LINE_VERY_VERY_TRANS = new Color(50, 50, 50, 90);
-    private static final Color COLOR_DIRT_DEEP = new Color(70, 35, 8);
-    private static final Color COLOR_GRASS_DEEP = new Color(0, 72, 0);
 
     //描边的查表：行是当前选中层，列是方块所在层，越远越淡
     private static final Color[][] LINE_TABLE = {
@@ -67,6 +92,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private final int HIG_MAX_BREAK_PROGRESS = 60;
     private final int PRO_MAX_BREAK_PROGRESS = 120;
     private final int MAX_MAX_BREAK_PROGRESS = 600;
+
+    //玩家能操作方块的最远距离（格）
+    private final double REACH_DISTANCE = 6.0;
 
     private int getGridX(int screenPixelX) {
         return (int) (screenPixelX / (double) blockSize + cameraX);
@@ -103,17 +131,60 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int screenX = x * blockSize - (int) (cameraX * blockSize);
         int screenY = y * blockSize - (int) (cameraY * blockSize);
 
-        if (blockType == GameMap.DIRT || blockType == GameMap.GRASSBLOCK) {
+        if (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK) {
             g.setColor(dirtColor(layer));
             g.fillRect(screenX, screenY, blockSize, blockSize);
-
-            if (blockType == GameMap.GRASSBLOCK) {
+            if (blockType == GameMap.GRASS_BLOCK) {
                 g.setColor(grassColor(layer));
                 g.fillRect(screenX, screenY, blockSize, blockSize / 3);
             }
 
             g.setColor(lineColor(layer));
             g.drawRect(screenX, screenY, blockSize, blockSize);
+
+        } else if (blockType == GameMap.STONE) {
+            if (layer == 0) g.setColor(COLOR_STONE_FG);
+            else if (layer == 1) g.setColor(COLOR_STONE_MID);
+            else if (layer == 2) g.setColor(COLOR_STONE_BG);
+            else g.setColor(COLOR_STONE_FAR);
+
+            g.fillRect(screenX, screenY, blockSize, blockSize);
+
+            g.setColor(lineColor(layer));
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+
+        } else if (blockType == GameMap.WOOD) {
+            if (layer == 0) g.setColor(COLOR_WOOD_FG);
+            else if (layer == 1) g.setColor(COLOR_WOOD_MID);
+            else if (layer == 2) g.setColor(COLOR_WOOD_BG);
+            else g.setColor(COLOR_WOOD_FAR);
+
+            g.fillRect(screenX, screenY, blockSize, blockSize);
+
+            g.setColor(lineColor(layer));
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+
+        } else if (blockType == GameMap.LEAVES) {
+            if (layer == 0) g.setColor(COLOR_LEAVES_FG);
+            else if (layer == 1) g.setColor(COLOR_LEAVES_MID);
+            else if (layer == 2) g.setColor(COLOR_LEAVES_BG);
+            else g.setColor(COLOR_LEAVES_FAR);
+
+            g.fillRect(screenX, screenY, blockSize, blockSize);
+
+            g.setColor(lineColor(layer));
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+        } else if (blockType == GameMap.PLANKS) {
+            if (layer == 0) g.setColor(COLOR_PLANKS_FG);
+            else if (layer == 1) g.setColor(COLOR_PLANKS_MID);
+            else if (layer == 2) g.setColor(COLOR_PLANKS_BG);
+            else g.setColor(COLOR_PLANKS_FAR);
+
+            g.fillRect(screenX, screenY, blockSize, blockSize);
+
+            g.setColor(lineColor(layer));
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+
         }
     }
 
@@ -122,7 +193,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (layer == 0) return COLOR_DIRT_FG;
         else if (layer == 1) return COLOR_DIRT_MID;
         else if (layer == 2) return COLOR_DIRT_BG;
-        else return COLOR_DIRT_DEEP;
+        else return COLOR_DIRT_FAR;
     }
 
     //草皮那一条的颜色
@@ -130,7 +201,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (layer == 0) return COLOR_GRASS_FG;
         else if (layer == 1) return COLOR_GRASS_MID;
         else if (layer == 2) return COLOR_GRASS_BG;
-        else return COLOR_GRASS_DEEP;
+        else return COLOR_GRASS_FAR;
     }
 
     //描边颜色，行是当前选中层，列是方块所在层，离选中层越远越淡
@@ -150,14 +221,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int startY = (int) Math.max(0, cameraY);
         int endY = Math.min(mapHeigh, (int) (cameraY + getHeight() / (double) blockSize + 1));
 
-        g.setColor(skyBlue);
+        g.setColor(SKY_BLUE);
         g.fillRect(0, 0, getWidth(), getHeight());
 
-        for (int layer = GameMap.LAYER_COUNT - 1; layer >= 0; layer--) {
-            for (int x = startX; x < endX; x++) {
-                for (int y = startY; y < endY; y++) {
-                    int blockType = gameMap.getBlock(x, y, layer);
-                    drawBlock(g, x, y, layer, blockType);
+        for (int x = startX; x < endX; x++) {
+            for (int y = startY; y < endY; y++) {
+                int fgBlock = gameMap.getBlock(x, y, 0);
+                if (fgBlock != GameMap.AIR) {
+                    drawBlock(g, x, y, 0, fgBlock);
+                    continue;
+                }
+
+                int midBlock = gameMap.getBlock(x, y, 1);
+                if (midBlock != GameMap.AIR) {
+                    drawBlock(g, x, y, 1, midBlock);
+                    continue;
+                }
+
+                int bgBlock = gameMap.getBlock(x, y, 2);
+                if (bgBlock != GameMap.AIR) {
+                    drawBlock(g, x, y, 2, bgBlock);
+                    continue;
+                }
+
+                int farBlock = gameMap.getBlock(x, y, 3);
+                if (farBlock != GameMap.AIR) {
+                    drawBlock(g, x, y, 3, farBlock);
                 }
             }
         }
@@ -182,9 +271,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g.fillRect(pixelX, pixelY, playerWidth, playerHeight);
 
         if (isValidGrid(gridX, gridY)) {
-            //下层被挡住的格子不能操作，框先标红
-            if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) {
-                g.setColor(Color.red);
+            boolean reachable = isWithinReach(gridX, gridY);
+
+            if (!reachable) {
+                g.setColor(Color.RED);              //够不着
+            } else if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) {
+                g.setColor(Color.red);              //被下层挡住
             } else if (currentLayer == 0) {
                 g.setColor(Color.white);
             } else if (currentLayer == 1) {
@@ -192,10 +284,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             } else {
                 g.setColor(new Color(0, 170, 255, 200));
             }
+
             int screenX = (int) ((gridX - cameraX) * blockSize);
             int screenY = (int) ((gridY - cameraY) * blockSize);
             g.drawRect(screenX, screenY, blockSize, blockSize);
+
+            //够不着的时候再打个叉，和「被挡住」区分开
+            if (!reachable) {
+                g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
+                g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
+            }
         }
+    }
+
+    //检查目标方块是否在玩家的交互距离内
+    private boolean isWithinReach(int targetX, int targetY) {
+        //玩家中心点（X 加半格，Y 减去身高的一半）
+        double pCenterX = playerX + 0.25;
+        double pCenterY = playerY - 0.95;
+
+        //目标方块中心点（网格坐标加半格）
+        double tCenterX = targetX + 0.5;
+        double tCenterY = targetY + 0.5;
+
+        double distance = Math.sqrt(Math.pow(tCenterX - pCenterX, 2) + Math.pow(tCenterY - pCenterY, 2));
+
+        return distance <= REACH_DISTANCE;
     }
 
     //当前层下面任意一层有方块，就说明这一格被挡住了
@@ -212,7 +326,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     private int blockHardness(int mouseCurrentBlockType) {
         if (mouseCurrentBlockType == GameMap.DIRT) return LOW_MAX_BREAK_PROGRESS;
-        else if (mouseCurrentBlockType == GameMap.GRASSBLOCK) return LOW_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.GRASS_BLOCK) return LOW_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.STONE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.WOOD) return MED_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.LEAVES) return MIN_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.PLANKS) return MED_MAX_BREAK_PROGRESS;
 
         return -1;
     }
@@ -225,7 +343,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             int targetBlock = gameMap.getBlock(currentGridX, currentGridY, currentLayer);
 
-            if (!isValidGrid(currentGridX, currentGridY) || targetBlock == GameMap.AIR) {
+            if (!isValidGrid(currentGridX, currentGridY) || targetBlock == GameMap.AIR
+                    || !isWithinReach(currentGridX, currentGridY)) {
                 breakProgress = 0;
                 breakTargetX = -1;
                 return;
@@ -264,7 +383,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int gridX = getGridX(mouseX);
             int gridY = getGridY(mouseY);
 
-            if (!isValidGrid(gridX, gridY)) return;
+            if (!isValidGrid(gridX, gridY) || !isWithinReach(gridX, gridY)) return;
 
             if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) {
                 return;
@@ -388,12 +507,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             velocityY = JUMP_POWER;
             isJumping = true;
         }
-        if (key == KeyEvent.VK_1) {
-            plantBlockType = GameMap.DIRT;
-        }
-        if (key == KeyEvent.VK_2) {
-            plantBlockType = GameMap.GRASSBLOCK;
-        }
+        if (key == KeyEvent.VK_1) plantBlockType = GameMap.DIRT;
+        if (key == KeyEvent.VK_2) plantBlockType = GameMap.GRASS_BLOCK;
+        if (key == KeyEvent.VK_3) plantBlockType = GameMap.STONE;
+        if (key == KeyEvent.VK_4) plantBlockType = GameMap.WOOD;
+        if (key == KeyEvent.VK_5) plantBlockType = GameMap.LEAVES;
+        if (key == KeyEvent.VK_6) plantBlockType = GameMap.PLANKS;
+
     }
 
     @Override
@@ -428,13 +548,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     @Override
     public void mouseWheelMoved(MouseWheelEvent e) {
-        int rotation=e.getWheelRotation();
-        if (rotation>0){
+        int rotation = e.getWheelRotation();
+
+        if (rotation < 0) {
             currentLayer++;
-            if (currentLayer>2)currentLayer=2;
-        }else if (rotation<0){
+            if (currentLayer > 2) {
+                currentLayer = 2;
+            }
+        } else if (rotation > 0) {
             currentLayer--;
-            if (currentLayer<0)currentLayer=0;
+            if (currentLayer < 0) {
+                currentLayer = 0;
+            }
         }
     }
 
