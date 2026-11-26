@@ -50,6 +50,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private static final Color COLOR_LINE_DARK = new Color(50, 50, 50);
     private static final Color COLOR_LINE_TRANS = new Color(50, 50, 50, 50);
     private static final Color COLOR_LINE_VERY_TRANS = new Color(50, 50, 50, 75);
+    private static final Color COLOR_LINE_VERY_VERY_TRANS = new Color(50, 50, 50, 90);
     private static final Color COLOR_DIRT_DEEP = new Color(70, 35, 8);
     private static final Color COLOR_GRASS_DEEP = new Color(0, 72, 0);
     private static final Color COLOR_LINE_DEEP = new Color(40, 20, 5);
@@ -103,10 +104,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             g.fillRect(screenX, screenY, blockSize, blockSize);
 
             if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1 && currentLayer == 0) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 2 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 3 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_VERY_TRANS);
+            else if (layer == 0 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
             else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 2 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 3 && currentLayer == 1) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 0 && currentLayer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 1 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
             else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 3 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
+
             else g.setColor(COLOR_LINE_DEEP);
 
             g.drawRect(screenX, screenY, blockSize, blockSize);
@@ -125,10 +134,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             g.fillRect(screenX, screenY, blockSize, blockSize / 3);
 
             if (layer == 0 && currentLayer == 0) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 1 && currentLayer == 0) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 2 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 3 && currentLayer == 0) g.setColor(COLOR_LINE_VERY_VERY_TRANS);
+            else if (layer == 0 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
             else if (layer == 1 && currentLayer == 1) g.setColor(COLOR_LINE_DARK);
+            else if (layer == 2 && currentLayer == 1) g.setColor(COLOR_LINE_TRANS);
+            else if (layer == 3 && currentLayer == 1) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 0 && currentLayer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 1 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
             else if (layer == 2 && currentLayer == 2) g.setColor(COLOR_LINE_DARK);
-            else if (layer == 1) g.setColor(COLOR_LINE_TRANS);
-            else if (layer == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+            else if (layer == 3 && currentLayer == 2) g.setColor(COLOR_LINE_TRANS);
+
             else g.setColor(COLOR_LINE_DEEP);
 
             g.drawRect(screenX, screenY, blockSize, blockSize);
