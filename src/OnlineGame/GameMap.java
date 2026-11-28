@@ -17,7 +17,7 @@ public class GameMap {
     public static final int wooden_pickaxe = 8;
     public static final int wooden_axe = 9;
     public static final int wooden_shovel = 10;
-    public static final int wooden_sword = 9;
+    public static final int wooden_sword = 11;
     public static final int stone_pickaxe = 12;
     public static final int stone_axe = 13;
     public static final int stone_shovel = 14;
