@@ -29,16 +29,16 @@ public class GameMap {
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
 
         int[] surfaceHig = new int[mapWidth];
-        int baseHig = mapHeigh/3;
+        int baseHig = mapHeigh / 3;
         double currentHig = baseHig;
-        Random random= new Random();
+        Random random = new Random();
 
-        for (int x=0;x<mapWidth;x++){
-            currentHig+=(random.nextDouble()-0.5)*2;
-            if (currentHig<10)currentHig=10;
-            if (currentHig>mapHeigh-10)currentHig=mapHeigh-10;
+        for (int x = 0; x < mapWidth; x++) {
+            currentHig += (random.nextDouble() - 0.5) * 2;
+            if (currentHig < 10) currentHig = 10;
+            if (currentHig > mapHeigh - 10) currentHig = mapHeigh - 10;
 
-            surfaceHig[x]=(int)currentHig;
+            surfaceHig[x] = (int) currentHig;
         }
 
         for (int x = 0; x < mapWidth; x++) {
@@ -59,17 +59,17 @@ public class GameMap {
                     map[x][y][1] = DIRT;
                     map[x][y][2] = DIRT;
                     map[x][y][3] = AIR;
-                } else if (y <= h + 6){
+                } else if (y <= h + 6) {
                     map[x][y][0] = STONE;
                     map[x][y][1] = STONE;
                     map[x][y][2] = STONE;
                     map[x][y][3] = DIRT;
-                } else if (y <= h + 9){
+                } else if (y <= h + 9) {
                     map[x][y][0] = STONE;
                     map[x][y][1] = STONE;
                     map[x][y][2] = STONE;
                     map[x][y][3] = STONE;
-                }else {
+                } else {
                     map[x][y][0] = STONE;
                     map[x][y][1] = STONE;
                     map[x][y][2] = STONE;
@@ -78,8 +78,8 @@ public class GameMap {
             }
         }
 
-        int startX=0;
-        int startY=0;
+        int startX = 0;
+        int startY = 0;
 
         Random treeRand = new Random();
         for (int x = 5; x < mapWidth - 5; x++) {
@@ -137,7 +137,7 @@ public class GameMap {
         return map[x][y][0];
     }
 
-    public int getBlock(int x, int y,int z) {
+    public int getBlock(int x, int y, int z) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
             return -1;
         }

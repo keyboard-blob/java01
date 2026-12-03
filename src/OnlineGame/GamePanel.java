@@ -41,6 +41,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private boolean isJumping = false;
     private boolean isLeftMouseDown = false;
     private boolean isRightMouseDown = false;
+
     //天空
     private static final Color SKY_BLUE = new Color(135, 206, 235);
 
@@ -121,6 +122,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseMotionListener(this);
         this.addMouseWheelListener(this);
 
+        hotbar[0]=new ItemStack(GameMap.DIRT,64);
+        hotbar[1]=new ItemStack(GameMap.DIRT,64);
+
         new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -130,19 +134,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }).start();
     }
 
-    private void addItemToInventory(int type){
-        if (type==GameMap.AIR)return;
+    private void addItemToInventory(int type) {
+        if (type == GameMap.AIR) return;
 
-        for (ItemStack i:hotbar){
-            if (i!=null&&i.type==type&&i.count!=64){
+        for (ItemStack i : hotbar) {
+            if (i != null && i.type == type && i.count != 64) {
                 i.count++;
                 return;
             }
         }
 
-        for (int i = 0; i < 9; i++){
-            if (hotbar[i]==null){
-                hotbar[i]=new ItemStack(type,1);
+        for (int i = 0; i < 9; i++) {
+            if (hotbar[i] == null) {
+                hotbar[i] = new ItemStack(type, 1);
                 return;
             }
         }
@@ -230,7 +234,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     g.fillRect(drawX, drawY, drawSize, drawSize / 3);
                 }
             }
-            if (stack.count>0){
+            if (stack.count > 0) {
                 g.setColor(Color.WHITE);
                 g.setFont(new Font("Arial", Font.BOLD, 14));
 
@@ -496,7 +500,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (currentLayer > 0 && hasBlockBelow(gridX, gridY, currentLayer)) return;
 
             ItemStack currentItem = hotbar[selectedSlot];
-            if (currentItem==null||currentItem.count<=0) return;
+            if (currentItem == null || currentItem.count <= 0) return;
 
             if (gameMap.getBlock(gridX, gridY, currentLayer) == GameMap.AIR) {
 
@@ -512,7 +516,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 }
                 gameMap.setBlock(gridX, gridY, currentLayer, currentItem.type);
                 hotbar[selectedSlot].count--;
-                if (hotbar[selectedSlot].count<=0) hotbar[selectedSlot]=null;
+                if (hotbar[selectedSlot].count <= 0) hotbar[selectedSlot] = null;
             }
         }
     }
@@ -625,15 +629,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 currentLayer = 0;
             }
         }
-        if (key == KeyEvent.VK_1) selectedSlot=0;
-        if (key == KeyEvent.VK_2) selectedSlot=1;
-        if (key == KeyEvent.VK_3) selectedSlot=2;
-        if (key == KeyEvent.VK_4) selectedSlot=3;
-        if (key == KeyEvent.VK_5) selectedSlot=4;
-        if (key == KeyEvent.VK_6) selectedSlot=5;
-        if (key == KeyEvent.VK_7) selectedSlot=6;
-        if (key == KeyEvent.VK_8) selectedSlot=7;
-        if (key == KeyEvent.VK_9) selectedSlot=8;
+        if (key == KeyEvent.VK_1) selectedSlot = 0;
+        if (key == KeyEvent.VK_2) selectedSlot = 1;
+        if (key == KeyEvent.VK_3) selectedSlot = 2;
+        if (key == KeyEvent.VK_4) selectedSlot = 3;
+        if (key == KeyEvent.VK_5) selectedSlot = 4;
+        if (key == KeyEvent.VK_6) selectedSlot = 5;
+        if (key == KeyEvent.VK_7) selectedSlot = 6;
+        if (key == KeyEvent.VK_8) selectedSlot = 7;
+        if (key == KeyEvent.VK_9) selectedSlot = 8;
 
     }
 
@@ -731,11 +735,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 }
 
-class ItemStack{
+class ItemStack {
     int type;
     int count;
 
-    public ItemStack(int type, int count){
+    public ItemStack(int type, int count) {
         this.type = type;
         this.count = count;
     }
