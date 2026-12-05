@@ -97,31 +97,32 @@ public class GameMap {
 
                     startX = x - 2;
                     startY = h - treeHeight - 4;
-                }
-                for (int dx = 0; dx < 5; dx++) {
-                    for (int dy = 0; dy < 5; dy++) {
-                        int targetX = startX + dx;
-                        int targetY = startY + dy;
 
-                        if (targetX >= 0 && targetX < mapWidth && targetY >= 0 && targetY < mapHeigh) {
+                    for (int dx = 0; dx < 5; dx++) {
+                        for (int dy = 0; dy < 5; dy++) {
+                            int targetX = startX + dx;
+                            int targetY = startY + dy;
 
-                            boolean isTopCorner = (dy == 0) && (dx == 0 || dx == 4);
-                            boolean isSideMid = (dy == 1 || dy == 4) && (dx == 0 || dx == 4);
+                            if (targetX >= 0 && targetX < mapWidth && targetY >= 0 && targetY < mapHeigh) {
 
-                            if (isTopCorner) {
-                                continue;
-                            }
+                                boolean isTopCorner = (dy == 0) && (dx == 0 || dx == 4);
+                                boolean isSideMid = (dy == 1 || dy == 4) && (dx == 0 || dx == 4);
 
-                            if (isSideMid) {
-                                map[targetX][targetY][0] = AIR;
-                                map[targetX][targetY][1] = AIR;
-                                map[targetX][targetY][2] = LEAVES;
-                                map[targetX][targetY][3] = AIR;
-                            } else {
-                                map[targetX][targetY][0] = AIR;
-                                map[targetX][targetY][1] = LEAVES;
-                                map[targetX][targetY][2] = LEAVES;
-                                map[targetX][targetY][3] = AIR;
+                                if (isTopCorner) {
+                                    continue;
+                                }
+
+                                if (isSideMid) {
+                                    map[targetX][targetY][0] = AIR;
+                                    map[targetX][targetY][1] = AIR;
+                                    map[targetX][targetY][2] = LEAVES;
+                                    map[targetX][targetY][3] = AIR;
+                                } else {
+                                    map[targetX][targetY][0] = AIR;
+                                    map[targetX][targetY][1] = LEAVES;
+                                    map[targetX][targetY][2] = LEAVES;
+                                    map[targetX][targetY][3] = AIR;
+                                }
                             }
                         }
                     }
