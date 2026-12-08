@@ -4,10 +4,12 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 
+//游戏主面板，负责渲染、移动、挖放方块和状态栏
 public class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotionListener, MouseWheelListener {
 
     private GameMap gameMap;
 
+    //血量、饥饿、护甲
     private int hp = 20;
     private int maxHp = 20;
     private int hg = 20;
@@ -87,13 +89,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private static final Color COLOR_LINE_VERY_TRANS = new Color(50, 50, 50, 75);
     private static final Color COLOR_LINE_VERY_VERY_TRANS = new Color(50, 50, 50, 90);
 
-    //描边的查表：行是当前选中层，列是方块所在层，越远越淡
+    //描边查表，行是当前选中层，列是方块所在层，越远越淡
     private static final Color[][] LINE_TABLE = {
             {COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS, COLOR_LINE_VERY_VERY_TRANS},
             {COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS},
             {COLOR_LINE_VERY_TRANS, COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS},
     };
 
+    //快捷栏九格，每格最多堆64个
     private static ItemStack[] hotbar = new ItemStack[9];
 
     private final int MIN_MAX_BREAK_PROGRESS = 1;
@@ -106,6 +109,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //玩家能操作方块的最远距离（格）
     private final double REACH_DISTANCE = 6.0;
 
+    //屏幕像素换成网格坐标，要加回摄像机偏移
     private int getGridX(int screenPixelX) {
         return (int) (screenPixelX / (double) blockSize + cameraX);
     }
@@ -114,6 +118,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return (int) (screenPixelY / (double) blockSize + cameraY);
     }
 
+    //16毫秒一帧，先更新再重画
     public GamePanel() {
         gameMap = new GameMap(mapWidth, mapHeigh);
         this.setFocusable(true);
@@ -134,6 +139,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }).start();
     }
 
+    //先堆到已有的那一堆，堆满再找空格
     private void addItemToInventory(int type) {
         if (type == GameMap.AIR) return;
 
@@ -156,6 +162,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return gameMap.getBlock(gridX, gridY) != GameMap.AIR;
     }
 
+    //左上角三条状态，底部快捷栏
     private void drawHUD(Graphics g) {
         g.setColor(Color.black);
         int x = 20;
@@ -247,6 +254,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void drawBlock(Graphics g, int x, int y, int layer, int blockType) {
         if (blockType == GameMap.AIR) return;
 
+        //世界坐标减摄像机偏移才是屏幕坐标
         int screenX = x * blockSize - (int) (cameraX * blockSize);
         int screenY = y * blockSize - (int) (cameraY * blockSize);
 
@@ -264,7 +272,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g.drawRect(screenX, screenY, blockSize, blockSize);
     }
 
-    //按方块种类和所在层给画笔上色；top 为 true 时取草方块顶上那一条
+    //按方块种类和所在层给画笔上色，top 为 true 时取草方块顶上那一条
     private boolean setBlockColor(Graphics g, int layer, int blockType, boolean top) {
         if (top) {
             if (layer == 0) g.setColor(COLOR_GRASS_FG);
@@ -310,7 +318,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return true;
     }
 
-    //描边颜色，行是当前选中层，列是方块所在层，离选中层越远越淡
+    //描边颜色，行是当前选中层、列是方块所在层，离选中层越远越淡
     private void setLineColor(Graphics g, int layer) {
         g.setColor(LINE_TABLE[currentLayer][layer]);
     }
@@ -332,6 +340,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         for (int x = startX; x < endX; x++) {
             for (int y = startY; y < endY; y++) {
+                //一列只画最上面那层，空了才往下翻
                 int fgBlock = gameMap.getBlock(x, y, 0);
                 if (fgBlock != GameMap.AIR) {
                     drawBlock(g, x, y, 0, fgBlock);
@@ -357,6 +366,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
+        //挖掘进度，越挖越黑
         if (isLeftMouseDown && breakTargetX != -1 && breakTargetY != -1) {
             int targetBlockType = gameMap.getBlock(breakTargetX, breakTargetY, currentLayer);
             int maxProgress = blockHardness(targetBlockType);
@@ -371,6 +381,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
+        //玩家先画个红块顶着
         g.setColor(Color.RED);
         int pixelX = (int) ((playerX - cameraX) * blockSize);
         int pixelY = (int) ((playerY - cameraY - 1.9) * blockSize);
@@ -432,6 +443,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return x >= 0 && x < mapWidth && y >= 0 && y < mapHeigh;
     }
 
+    //越硬挖得越久，返回-1就是挖不动
     private int blockHardness(int mouseCurrentBlockType) {
         if (mouseCurrentBlockType == GameMap.DIRT) return LOW_MAX_BREAK_PROGRESS;
         else if (mouseCurrentBlockType == GameMap.GRASS_BLOCK) return LOW_MAX_BREAK_PROGRESS;
@@ -443,6 +455,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return -1;
     }
 
+    //按住左键，钉子钉在同一个格子才累积进度
     private void breakBlock() {
         if (isLeftMouseDown) {
             boolean isBreak = false;
@@ -490,6 +503,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    //右键放方块，放完扣数量
     private void plantBlock() {
         if (isRightMouseDown) {
             int gridX = getGridX(mouseX);
@@ -526,6 +540,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int bodyGridY = (int) (playerY - 0.5);
         int headGridY = (int) (playerY - 1.5);
 
+        //左右分开判，下一个格子实心就不动
         if (left) {
             int nextGridX = (int) (playerX - speed);
 
@@ -546,6 +561,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (playerX > mapWidth) playerX = mapWidth - 1;
 
 
+        //竖直先算目的地，头顶撞到就贴住天花板
         velocityY += GRAVITY;
         double nextY = playerY + velocityY;
 
@@ -564,6 +580,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             playerY = nextY;
         }
 
+        //脚下任意一只踩实就算落地
         int footGridY = (int) playerY;
 
         int leftFootX = (int) playerX;
@@ -580,6 +597,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             isJumping = true;
         }
 
+        //摄像机追着玩家跑，乘0.1留一点延迟
         double screenGridWidth = getWidth() / (double) blockSize;
         double screenGridHeight = getHeight() / (double) blockSize;
 
@@ -603,12 +621,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (cameraY > maxCameraY) cameraY = maxCameraY;
     }
 
+    //每帧的顺序，先挖放再移动
     private void updateGame() {
         breakBlock();
         plantBlock();
         playerMove();
     }
 
+    //W跳、空格切层、数字键选格子
     @Override
     public void keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
@@ -668,6 +688,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    //滚轮换快捷栏
     @Override
     public void mouseWheelMoved(MouseWheelEvent e) {
         int rotation = e.getWheelRotation();
@@ -735,6 +756,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 }
 
+//快捷栏里的一格，类型加数量
 class ItemStack {
     int type;
     int count;

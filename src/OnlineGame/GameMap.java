@@ -2,9 +2,12 @@ package OnlineGame;
 
 import java.util.Random;
 
+//地图数据，四层方块，地形和树都在构造里生成
 public class GameMap {
 
+    //x、y、层，最后一维是三层方块加背景
     private int[][][] map;
+    //方块和物品共用一套编号，0是空气
     public static final int AIR = 0;
     public static final int DIRT = 1;
     public static final int GRASS_BLOCK = 2;
@@ -28,6 +31,7 @@ public class GameMap {
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
 
+        //地表高度随机游走，走偏了就夹回中间
         int[] surfaceHig = new int[mapWidth];
         int baseHig = mapHeigh / 3;
         double currentHig = baseHig;
@@ -42,6 +46,7 @@ public class GameMap {
         }
 
         for (int x = 0; x < mapWidth; x++) {
+            //从上往下铺，草、泥土、石头，越深越硬
             int h = surfaceHig[x];
             for (int y = 0; y < mapHeigh; y++) {
                 if (y < h) {
@@ -81,11 +86,13 @@ public class GameMap {
         int startX = 0;
         int startY = 0;
 
+        //每隔几格掷一次骰子，掷中了就长一棵
         Random treeRand = new Random();
         for (int x = 5; x < mapWidth - 5; x++) {
             if (treeRand.nextDouble() < 0.1) {
                 int h = surfaceHig[x];
                 if (map[x][h][0] == GRASS_BLOCK && h > 6) {
+                    //树干四到六格高
                     int treeHeight = 4 + treeRand.nextInt(3);
 
                     for (int i = 1; i <= treeHeight; i++) {
@@ -95,6 +102,7 @@ public class GameMap {
                         map[x][h - i][3] = AIR;
                     }
 
+                    //树冠是5乘5，四个角要切掉
                     startX = x - 2;
                     startY = h - treeHeight - 4;
 
@@ -131,6 +139,7 @@ public class GameMap {
         }
     }
 
+    //越界当作实心，调用方就不用每次判边界
     public int getBlock(int x, int y) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
             return -1;
