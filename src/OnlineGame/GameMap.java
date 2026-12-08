@@ -16,6 +16,7 @@ public class GameMap {
     public static final int WOOD = 4;
     public static final int LEAVES = 5;
     public static final int PLANKS = 6;
+    //物品暂时没做
     public static final int stick = 7;
     public static final int wooden_pickaxe = 8;
     public static final int wooden_axe = 9;
@@ -46,7 +47,7 @@ public class GameMap {
         }
 
         for (int x = 0; x < mapWidth; x++) {
-            //从上往下铺，草、泥土、石头，越深越硬
+            //从上往下铺，草、泥土、石头
             int h = surfaceHig[x];
             for (int y = 0; y < mapHeigh; y++) {
                 if (y < h) {

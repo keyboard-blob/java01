@@ -127,9 +127,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseMotionListener(this);
         this.addMouseWheelListener(this);
 
-        hotbar[0]=new ItemStack(GameMap.DIRT,64);
-        hotbar[1]=new ItemStack(GameMap.DIRT,64);
-
         new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -258,7 +255,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int screenX = x * blockSize - (int) (cameraX * blockSize);
         int screenY = y * blockSize - (int) (cameraY * blockSize);
 
-        //先按方块种类把画笔换成底色，认不出的方块直接不画
+        //先按方块种类把画笔换成底色，假如有认不出的方块直接不画
         if (!setBlockColor(g, layer, blockType, false)) return;
         g.fillRect(screenX, screenY, blockSize, blockSize);
 
@@ -381,7 +378,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
-        //玩家先画个红块顶着
+        //玩家暂时先画个红块
         g.setColor(Color.RED);
         int pixelX = (int) ((playerX - cameraX) * blockSize);
         int pixelY = (int) ((playerY - cameraY - 1.9) * blockSize);
@@ -406,7 +403,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int screenY = (int) ((gridY - cameraY) * blockSize);
             g.drawRect(screenX, screenY, blockSize, blockSize);
 
-            //够不着的时候再打个叉，和「被挡住」区分开
+            //够不着的时候再打个叉，和“被挡住”区分开
             if (!reachable) {
                 g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
@@ -597,7 +594,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             isJumping = true;
         }
 
-        //摄像机追着玩家跑，乘0.1留一点延迟
+        //摄像机追着玩家跑，乘0.1留一点延迟，制造阻尼感
         double screenGridWidth = getWidth() / (double) blockSize;
         double screenGridHeight = getHeight() / (double) blockSize;
 
@@ -628,8 +625,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         playerMove();
     }
 
-    //W跳、空格切层、数字键选格子
     @Override
+    //W跳、空格切层、数字键选格子
     public void keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
         if (key == KeyEvent.VK_A) {
@@ -688,8 +685,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
-    //滚轮换快捷栏
     @Override
+    //滚轮换快捷栏
     public void mouseWheelMoved(MouseWheelEvent e) {
         int rotation = e.getWheelRotation();
 
@@ -745,6 +742,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
 
+    //测试用 main 方法
     public static void main(String[] args) {
         JFrame jFrame = new JFrame("2.5D 沙盒游戏 - 测试");
         jFrame.setDefaultCloseOperation(3);
