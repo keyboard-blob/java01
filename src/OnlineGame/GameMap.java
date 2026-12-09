@@ -7,6 +7,8 @@ public class GameMap {
 
     //x、y、层，最后一维是三层方块加背景
     private int[][][] map;
+    //每一列的地表高度，画图时按深度压暗要用
+    private int[] surfaceHig;
     //方块和物品共用一套编号，0是空气
     public static final int AIR = 0;
     public static final int DIRT = 1;
@@ -16,7 +18,7 @@ public class GameMap {
     public static final int WOOD = 4;
     public static final int LEAVES = 5;
     public static final int PLANKS = 6;
-    //物品暂时没做
+
     public static final int stick = 7;
     public static final int wooden_pickaxe = 8;
     public static final int wooden_axe = 9;
@@ -27,13 +29,30 @@ public class GameMap {
     public static final int stone_shovel = 14;
     public static final int stone_sword = 15;
 
+    public static final int CRAFTING_TABLE = 16;
+    public static final int APPLE = 17;
+
+    //工具耐久，原版木 59、石 131，其他东西返回 0
+    public static int toolDurability(int type) {
+        if (type == wooden_pickaxe || type == wooden_axe || type == wooden_shovel || type == wooden_sword) return 59;
+        if (type == stone_pickaxe || type == stone_axe || type == stone_shovel || type == stone_sword) return 131;
+        return 0;
+    }
+
+    //工具不能叠，一格一个
+    public static boolean isTool(int type) {
+        return toolDurability(type) > 0;
+    }
+
+    public static final int WATER = 17;
+
 
     public GameMap(int mapWidth, int mapHeigh) {
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
 
         //地表高度随机游走，走偏了就夹回中间
-        int[] surfaceHig = new int[mapWidth];
+        surfaceHig = new int[mapWidth];
         int baseHig = mapHeigh / 3;
         double currentHig = baseHig;
         Random random = new Random();
@@ -140,25 +159,18 @@ public class GameMap {
         }
     }
 
-    //越界当作实心，调用方就不用每次判边界
-    public int getBlock(int x, int y) {
-        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
-            return -1;
-        }
-        return map[x][y][0];
+    //某一列的地表在第几格，越界就返回地图中间
+    public int getSurfaceHeight(int x) {
+        if (x < 0 || x >= surfaceHig.length) return surfaceHig.length / 2;
+        return surfaceHig[x];
     }
 
+    //越界当作实心，调用方就不用每次判边界
     public int getBlock(int x, int y, int z) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
             return -1;
         }
         return map[x][y][z];
-    }
-
-    public void setBlock(int x, int y, int blockType) {
-        if (x >= 0 && y >= 0 && x < map.length && y < map[0].length) {
-            map[x][y][0] = blockType;
-        }
     }
 
     public void setBlock(int x, int y, int z, int blockType) {

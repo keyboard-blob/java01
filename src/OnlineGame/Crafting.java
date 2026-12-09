@@ -1,0 +1,131 @@
+package OnlineGame;
+
+//合成表，图案里 P 木板、S 木棍、L 原木、R 石头
+public class Crafting {
+
+    //一条配方：图案、产出、数量，shapeless 表示不用管摆位
+    private static class Recipe {
+        String[] pattern;
+        int output;
+        int count;
+        boolean shapeless;
+
+        Recipe(String[] pattern, int output, int count, boolean shapeless) {
+            this.pattern = pattern;
+            this.output = output;
+            this.count = count;
+            this.shapeless = shapeless;
+        }
+    }
+
+    private static final Recipe[] RECIPES = {
+            new Recipe(new String[]{"L"}, GameMap.PLANKS, 4, true),
+            new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
+            new Recipe(new String[]{"P", "P"}, GameMap.stick, 4, false),
+
+            new Recipe(new String[]{"PPP", " S ", " S "}, GameMap.wooden_pickaxe, 1, false),
+            new Recipe(new String[]{"PP ", "PS ", " S "}, GameMap.wooden_axe, 1, false),
+            new Recipe(new String[]{" P ", " S ", " S "}, GameMap.wooden_shovel, 1, false),
+            new Recipe(new String[]{" P ", " P ", " S "}, GameMap.wooden_sword, 1, false),
+
+            new Recipe(new String[]{"RRR", " S ", " S "}, GameMap.stone_pickaxe, 1, false),
+            new Recipe(new String[]{"RR ", "RS ", " S "}, GameMap.stone_axe, 1, false),
+            new Recipe(new String[]{" R ", " S ", " S "}, GameMap.stone_shovel, 1, false),
+            new Recipe(new String[]{" R ", " R ", " S "}, GameMap.stone_sword, 1, false),
+    };
+
+    //把格子摆的东西拿去比对，能合成就返回产物
+    public static ItemStack result(ItemStack[] grid, int size) {
+        char[][] cells = new char[size][size];
+        int used = 0;
+        int only = GameMap.AIR;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                ItemStack s = grid[y * size + x];
+
+                if (s == null || s.type == GameMap.AIR) {
+                    cells[y][x] = ' ';
+                } else {
+                    cells[y][x] = symbol(s.type);
+                    used++;
+                    only = s.type;
+                }
+            }
+        }
+
+        for (Recipe r : RECIPES) {
+            //不成形的配方只认单个物品
+            if (r.shapeless) {
+                if (used == 1 && symbol(only) == r.pattern[0].charAt(0)) {
+                    return new ItemStack(r.output, r.count);
+                }
+                continue;
+            }
+
+            if (same(trim(r.pattern), trim(cells))) {
+                return new ItemStack(r.output, r.count);
+            }
+        }
+        return null;
+    }
+
+    private static char symbol(int type) {
+        if (type == GameMap.WOOD) return 'L';
+        if (type == GameMap.PLANKS) return 'P';
+        if (type == GameMap.stick) return 'S';
+        if (type == GameMap.STONE) return 'R';
+        return '?';
+    }
+
+    //去掉四周的空行空列，2×2 和 3×3 才能对得上
+    private static char[][] trim(String[] pattern) {
+        char[][] raw = new char[pattern.length][];
+
+        for (int i = 0; i < pattern.length; i++) {
+            raw[i] = pattern[i].toCharArray();
+        }
+        return trim(raw);
+    }
+
+    private static char[][] trim(char[][] raw) {
+        int top = raw.length;
+        int bottom = -1;
+        int left = raw[0].length;
+        int right = -1;
+
+        for (int y = 0; y < raw.length; y++) {
+            for (int x = 0; x < raw[y].length; x++) {
+                if (raw[y][x] == ' ') continue;
+
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+        }
+
+        if (bottom < 0) return new char[0][0];
+
+        char[][] out = new char[bottom - top + 1][right - left + 1];
+        for (int y = top; y <= bottom; y++) {
+            for (int x = left; x <= right; x++) {
+                out[y - top][x - left] = raw[y][x];
+            }
+        }
+        return out;
+    }
+
+    private static boolean same(char[][] a, char[][] b) {
+        if (a.length != b.length) return false;
+
+        for (int y = 0; y < a.length; y++) {
+            if (a[y].length != b[y].length) return false;
+
+            for (int x = 0; x < a[y].length; x++) {
+                if (a[y][x] != b[y][x]) return false;
+            }
+        }
+        return true;
+    }
+}
