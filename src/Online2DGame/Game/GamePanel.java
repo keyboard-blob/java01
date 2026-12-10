@@ -15,23 +15,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     private GameMap gameMap;
 
-    //方块贴图，按类型查
-    //每种方块四张图，按层预先压暗，透明像素保持透明
-    private static final Map<Integer, BufferedImage[]> BLOCK_IMAGES = new HashMap<>();
-
-    //工具和材料的图标，快捷栏里画这些
-    private static final Map<Integer, BufferedImage> ITEM_IMAGES = new HashMap<>();
-
-    //状态栏图标：心、鸡腿、护甲，空的当底
-    private static BufferedImage heartIcon;
-    private static BufferedImage heartEmptyIcon;
-    //受伤闪白的时候用的那张，原版自己就有
-    private static BufferedImage heartFlashIcon;
-    private static BufferedImage foodIcon;
-    private static BufferedImage foodEmptyIcon;
-    private static BufferedImage armorIcon;
-    private static BufferedImage armorEmptyIcon;
-
     //血量、饥饿、护甲
     private int hp = 20;
     private int maxHp = 20;
@@ -86,10 +69,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private double regenTimer = 0;
     //掉饱食度时鸡腿也闪一下
     private int foodFlash = 0;
-    private static BufferedImage foodFlashIcon;
     //鸡腿外面套一圈金边，满格用厚的，零头用薄的
-    private static BufferedImage foodRingThick;
-    private static BufferedImage foodRingThin;
 
     //双击同方向键才起跑，300 毫秒内算双击
     private static final long DOUBLE_TAP_MS = 300;
@@ -136,55 +116,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //天空
     private static final Color SKY_BLUE = new Color(135, 206, 235);
 
-    //泥土
-    private static final Color COLOR_DIRT_FG = new Color(139, 69, 19);
-    private static final Color COLOR_DIRT_MID = new Color(110, 55, 15);
-    private static final Color COLOR_DIRT_BG = new Color(90, 45, 10);
-    private static final Color COLOR_DIRT_FAR = new Color(70, 35, 8);
-
-    //草方块的草部分
-    private static final Color COLOR_GRASS_FG = Color.green;
-    private static final Color COLOR_GRASS_MID = new Color(0, 130, 0);
-    private static final Color COLOR_GRASS_BG = new Color(0, 100, 0);
-    private static final Color COLOR_GRASS_FAR = new Color(0, 72, 0);
-
-    //石头
-    private static final Color COLOR_STONE_FG = new Color(130, 130, 130);
-    private static final Color COLOR_STONE_MID = new Color(90, 90, 90);
-    private static final Color COLOR_STONE_BG = new Color(60, 60, 60);
-    private static final Color COLOR_STONE_FAR = new Color(35, 35, 35);
-
-    //木头
-    private static final Color COLOR_WOOD_FG = new Color(101, 67, 33);
-    private static final Color COLOR_WOOD_MID = new Color(70, 45, 20);
-    private static final Color COLOR_WOOD_BG = new Color(50, 30, 10);
-    private static final Color COLOR_WOOD_FAR = new Color(38, 25, 10);
-
-    //树叶
-    private static final Color COLOR_LEAVES_FG = new Color(34, 139, 34);
-    private static final Color COLOR_LEAVES_MID = new Color(25, 110, 25);
-    private static final Color COLOR_LEAVES_BG = new Color(18, 78, 18);
-    private static final Color COLOR_LEAVES_FAR = new Color(13, 59, 13);
-
-    //木板
-    private static final Color COLOR_PLANKS_FG = new Color(184, 148, 95);
-    private static final Color COLOR_PLANKS_MID = new Color(143, 110, 66);
-    private static final Color COLOR_PLANKS_BG = new Color(99, 78, 45);
-    private static final Color COLOR_PLANKS_FAR = new Color(70, 65, 40);
-
-    //方块描边
-    private static final Color COLOR_LINE_DARK = new Color(50, 50, 50);
-    private static final Color COLOR_LINE_TRANS = new Color(50, 50, 50, 50);
-    private static final Color COLOR_LINE_VERY_TRANS = new Color(50, 50, 50, 75);
-    private static final Color COLOR_LINE_VERY_VERY_TRANS = new Color(50, 50, 50, 90);
-
-    //描边查表，行是当前选中层，列是方块所在层，越远越淡
-    private static final Color[][] LINE_TABLE = {
-            {COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS, COLOR_LINE_VERY_VERY_TRANS},
-            {COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS, COLOR_LINE_VERY_TRANS},
-            {COLOR_LINE_VERY_TRANS, COLOR_LINE_TRANS, COLOR_LINE_DARK, COLOR_LINE_TRANS},
-    };
-
     //快捷栏九格，每格最多堆64个
     private static ItemStack[] hotbar = new ItemStack[9];
 
@@ -210,7 +141,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //16毫秒一帧，先更新再重画
     public GamePanel() {
         gameMap = new GameMap(mapWidth, mapHeigh);
-        loadBlockImages();
+        Textures.loadImages();
 
         //出生点贴到地表上，别从半空往下掉
         setSpawnOnGround();
@@ -279,396 +210,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || gameMap.getBlock(x2, feet, 0) == GameMap.WATER;
     }
 
-    //左上角三条状态，底部快捷栏
-    //先铺满空的底，再把有值的那几个盖上去
-    private void drawIconRow(Graphics g, int startX, int startY, int maxCount, int count,
-                             BufferedImage empty, BufferedImage full) {
-        drawIconRow(g, startX, startY, maxCount, count, empty, full, null);
-    }
-
-    //fullFlash 不为空时，有值的那几格改用闪烁图
-    private void drawIconRow(Graphics g, int startX, int startY, int maxCount, int count,
-                             BufferedImage empty, BufferedImage full, BufferedImage fullFlash) {
-        int size = 16;
-        int gap = 4;
-
-        for (int i = 0; i < maxCount; i++) {
-            int x = startX + i * (size + gap);
-
-            if (empty != null) {
-                g.drawImage(empty, x, startY, size, size, null);
-            }
-
-            if (i < count) {
-                BufferedImage icon = (fullFlash != null) ? fullFlash : full;
-                if (icon != null) {
-                    g.drawImage(icon, x, startY, size, size, null);
-                }
-            }
-        }
-    }
-
-    private void drawHUD(Graphics g) {
-        //血量在左上，饥饿在下面，护甲穿上才显示
-        boolean flash = hurtFlash > 0 && (hurtFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 20, maxHp, hp, heartEmptyIcon, heartIcon, flash ? heartFlashIcon : null);
-        boolean foodBlink = foodFlash > 0 && (foodFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 40, maxHg, hg, foodEmptyIcon, foodIcon, foodBlink ? foodFlashIcon : null);
-        drawSaturation(g, 20, 40, maxHg, saturation);
-
-        if (am > 0) {
-            drawIconRow(g, 20, 60, maxAm, am, armorEmptyIcon, armorIcon);
-        }
-
-        int x;
-
-        int slotSize = 40;
-        int hotbarWidth = slotSize * 9;
-        int startX = (getWidth() - hotbarWidth) / 2;
-        int startY = getHeight() - slotSize - 10;
-
-        for (int i = 0; i < 9; i++) {
-            x = startX + i * slotSize;
-            g.setColor(new Color(0, 0, 0, 150));
-            g.fillRect(x, startY, slotSize, slotSize);
-
-            if (i == selectedSlot) {
-                g.setColor(Color.WHITE);
-                g.drawRect(x, startY, slotSize, slotSize);
-                g.drawRect(x + 1, startY + 1, slotSize - 2, slotSize - 2);
-            } else {
-                g.setColor(Color.GRAY);
-                g.drawRect(x, startY, slotSize, slotSize);
-            }
-        }
-
-        for (int i = 0; i < 9; i++) {
-            ItemStack stack = hotbar[i];
-            if (stack == null || stack.type == GameMap.AIR) continue;
-
-            int slotX = startX + i * slotSize;
-
-            int padding = 4;
-            int drawSize = slotSize - padding * 2;
-            int drawX = slotX + padding;
-            int drawY = startY + padding;
-
-            drawItemIcon(g, stack, drawX, drawY, drawSize);
-        }
-
-    }
-
-    private void drawBlock(Graphics g, int x, int y, int layer, int blockType) {
-        if (blockType == GameMap.AIR) return;
-
-        //世界坐标减摄像机偏移才是屏幕坐标
-        int screenX = x * blockSize - (int) (cameraX * blockSize);
-        int screenY = y * blockSize - (int) (cameraY * blockSize);
-
-        //水按等级决定画多高，只有最上面那格才按等级缩，下面的都是满格
-        if (blockType == GameMap.WATER) {
-            int level = gameMap.getWaterLevel(x, y, layer);
-            boolean hasWaterAbove = gameMap.getBlock(x, y - 1, layer) == GameMap.WATER;
-
-            int height = hasWaterAbove || level >= 8
-                    ? blockSize
-                    : blockSize - level * blockSize / 8;
-
-            BufferedImage[] water = BLOCK_IMAGES.get(GameMap.WATER);
-            if (water != null && water[layer] != null) {
-                g.drawImage(water[layer], screenX, screenY + (blockSize - height), blockSize, height, null);
-            } else {
-                g.setColor(new Color(70, 130, 220, 190));
-                g.fillRect(screenX, screenY + (blockSize - height), blockSize, height);
-            }
-            return;
-        }
-
-        BufferedImage[] imgs = BLOCK_IMAGES.get(blockType);
-        if (imgs != null && imgs[layer] != null) {
-            //叶子每格换个朝向，不然整片一模一样
-            if (blockType == GameMap.LEAVES) {
-                drawLeafTile(g, imgs[layer], screenX, screenY, blockSize, x, y);
-            } else {
-                g.drawImage(imgs[layer], screenX, screenY, blockSize, blockSize, null);
-            }
-        } else {
-            //没有贴图就退回纯色块
-            if (blockType == GameMap.CRAFTING_TABLE) {
-                //木板色打两个叉，一眼认出是工作台
-                g.setColor(COLOR_PLANKS_FG);
-                g.fillRect(screenX, screenY, blockSize, blockSize);
-                g.setColor(COLOR_PLANKS_BG);
-                g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
-                g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
-            } else if (blockType == GameMap.LEAVES) {
-                g.setColor(new Color(70, 130, 60, 190));
-                g.fillRect(screenX, screenY, blockSize, blockSize);
-            } else {
-                if (!setBlockColor(g, layer, blockType, false)) return;
-                g.fillRect(screenX, screenY, blockSize, blockSize);
-
-                if (blockType == GameMap.GRASS_BLOCK) {
-                    setBlockColor(g, layer, blockType, true);
-                    g.fillRect(screenX, screenY, blockSize, blockSize / 3);
-                }
-            }
-        }
-
-        //越往下越暗，不透明才有这一层，叶子留空免得镂空发黑
-        int depthShade = depthShade(x, y);
-        if (depthShade > 0 && !isSeeThrough(blockType)) {
-            g.setColor(new Color(0, 0, 0, depthShade));
-            g.fillRect(screenX, screenY, blockSize, blockSize);
-        }
-
-        setLineColor(g, layer);
-        g.drawRect(screenX, screenY, blockSize, blockSize);
-    }
-
-    //离地表每深一格多压一点，最多压到 110
-    private int depthShade(int gridX, int gridY) {
-        int depth = gridY - gameMap.getSurfaceHeight(gridX);
-        if (depth <= 0) return 0;
-
-        int shade = depth * 7;
-        return Math.min(shade, 110);
-    }
-
-    //把 res/blocks 下的贴图读进来，叶子是灰度的要染绿
-    private static void loadBlockImages() {
-        if (!BLOCK_IMAGES.isEmpty()) return;
-
-        BLOCK_IMAGES.put(GameMap.DIRT, layerImages(loadImage("res/blocks/dirt.png")));
-        BLOCK_IMAGES.put(GameMap.GRASS_BLOCK, layerImages(loadImage("res/blocks/grass_block_side.png")));
-        BLOCK_IMAGES.put(GameMap.STONE, layerImages(loadImage("res/blocks/stone.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.WOOD, layerImages(loadImage("res/blocks/oak_log.png")));
-        BLOCK_IMAGES.put(GameMap.LEAVES, layerImages(tint(loadImage("res/blocks/oak_leaves.png"), new Color(70, 130, 60))));
-        BLOCK_IMAGES.put(GameMap.PLANKS, layerImages(loadImage("res/blocks/oak_planks.png")));
-        BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
-        //矿石和石头一样，第一层就压暗，看着像埋在石头里
-        //煤炭矿的黑点太密，整张图比石头暗一截，提亮一点补回来
-        BLOCK_IMAGES.put(GameMap.COAL_ORE, layerImages(brighten(loadImage("res/blocks/coal_ore.png"), 1.5), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.COPPER_ORE, layerImages(brighten(loadImage("res/blocks/copper_ore.png"), 1.5), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.IRON_ORE, layerImages(brighten(loadImage("res/blocks/iron_ore.png"), 1.5), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.GOLD_ORE, layerImages(brighten(loadImage("res/blocks/gold_ore.png"), 1.5), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DIAMOND_ORE, layerImages(brighten(loadImage("res/blocks/diamond_ore.png"), 1.5), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.FURNACE, layerImages(loadImage("res/blocks/furnace_front.png")));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE, layerImages(loadImage("res/blocks/deepslate.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE_COAL_ORE, layerImages(loadImage("res/blocks/deepslate_coal_ore.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE_COPPER_ORE, layerImages(loadImage("res/blocks/deepslate_copper_ore.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE_IRON_ORE, layerImages(loadImage("res/blocks/deepslate_iron_ore.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE_GOLD_ORE, layerImages(loadImage("res/blocks/deepslate_gold_ore.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.DEEPSLATE_DIAMOND_ORE, layerImages(loadImage("res/blocks/deepslate_diamond_ore.png"), STONE_SHADES));
-        BLOCK_IMAGES.put(GameMap.SNOW, layerImages(loadImage("res/blocks/snow.png")));
-        BLOCK_IMAGES.put(GameMap.LAVA, layerImages(loadImage("res/blocks/lava_still.png")));
-
-        BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
-                tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
-
-        BLOCK_IMAGES.put(GameMap.CRAFTING_TABLE, layerImages(loadImage("res/blocks/crafting_table_front.png")));
-
-        ITEM_IMAGES.put(GameMap.stick, loadImage("res/items/stick.png"));
-        ITEM_IMAGES.put(GameMap.wooden_pickaxe, loadImage("res/items/wooden_pickaxe.png"));
-        ITEM_IMAGES.put(GameMap.wooden_axe, loadImage("res/items/wooden_axe.png"));
-        ITEM_IMAGES.put(GameMap.wooden_shovel, loadImage("res/items/wooden_shovel.png"));
-        ITEM_IMAGES.put(GameMap.wooden_sword, loadImage("res/items/wooden_sword.png"));
-        ITEM_IMAGES.put(GameMap.stone_pickaxe, loadImage("res/items/stone_pickaxe.png"));
-        ITEM_IMAGES.put(GameMap.stone_axe, loadImage("res/items/stone_axe.png"));
-        ITEM_IMAGES.put(GameMap.stone_shovel, loadImage("res/items/stone_shovel.png"));
-        ITEM_IMAGES.put(GameMap.stone_sword, loadImage("res/items/stone_sword.png"));
-        ITEM_IMAGES.put(GameMap.APPLE, loadImage("res/items/apple.png"));
-        ITEM_IMAGES.put(GameMap.COAL, loadImage("res/items/coal.png"));
-        ITEM_IMAGES.put(GameMap.RAW_COPPER, loadImage("res/items/raw_copper.png"));
-        ITEM_IMAGES.put(GameMap.RAW_IRON, loadImage("res/items/raw_iron.png"));
-        ITEM_IMAGES.put(GameMap.IRON_INGOT, loadImage("res/items/iron_ingot.png"));
-        ITEM_IMAGES.put(GameMap.RAW_GOLD, loadImage("res/items/raw_gold.png"));
-        ITEM_IMAGES.put(GameMap.GOLD_INGOT, loadImage("res/items/gold_ingot.png"));
-        ITEM_IMAGES.put(GameMap.DIAMOND, loadImage("res/items/diamond.png"));
-
-        heartIcon = loadImage("res/hud/heart_full.png");
-        heartEmptyIcon = loadImage("res/hud/heart_container.png");
-        heartFlashIcon = loadImage("res/hud/heart_full_blinking.png");
-        foodIcon = loadImage("res/hud/food_full.png");
-        foodFlashIcon = loadImage("res/hud/food_full_flash.png");
-
-        foodRingThick = makeOutlined(foodIcon, 16, 3, Color.YELLOW);
-        foodRingThin = makeOutlined(foodIcon, 16, 2, Color.YELLOW);
-        foodEmptyIcon = loadImage("res/hud/food_empty.png");
-        armorIcon = loadImage("res/hud/armor_full.png");
-        armorEmptyIcon = loadImage("res/hud/armor_empty.png");
-    }
-
-    private static BufferedImage loadImage(String path) {
-        try {
-            return ImageIO.read(new File(path));
-        } catch (IOException e) {
-            System.out.println("贴图读不到 " + path);
-            return null;
-        }
-    }
-
-    //给灰度贴图染色，透明度保持原样
-    private static BufferedImage tint(BufferedImage src, Color color) {
-        if (src == null) return null;
-
-        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < src.getHeight(); y++) {
-            for (int x = 0; x < src.getWidth(); x++) {
-                int argb = src.getRGB(x, y);
-                int a = (argb >>> 24) & 0xff;
-                int r = ((argb >> 16) & 0xff) * color.getRed() / 255;
-                int gg = ((argb >> 8) & 0xff) * color.getGreen() / 255;
-                int b = (argb & 0xff) * color.getBlue() / 255;
-                out.setRGB(x, y, (a << 24) | (r << 16) | (gg << 8) | b);
-            }
-        }
-        return out;
-    }
-
-    //叶子画两遍，两种朝向错开叠着，镂空就少了，看着更茂密
-    private static void drawLeafTile(Graphics g, BufferedImage img, int screenX, int screenY, int size, int gridX, int gridY) {
-        int v1 = tileHash(gridX, gridY, 1) & 3;
-        //第二层从另外三个朝向里挑一个，保证和第一层不一样
-        int v2 = (v1 + 1 + tileHash(gridX, gridY, 2) % 3) & 3;
-
-        drawLeafOnce(g, img, screenX, screenY, size, v1, 1.0f);
-        drawLeafOnce(g, img, screenX, screenY, size, v2, 0.7f);
-    }
-
-    //把坐标打散成哈希，直接取模会出斜纹，看不出随机
-    private static int tileHash(int gridX, int gridY, int salt) {
-        int h = gridX * 374761393 + gridY * 668265263 + salt * 1442695041;
-        h = (h ^ (h >>> 13)) * 1274126177;
-        h = h ^ (h >>> 16);
-        return Math.abs(h);
-    }
-
-    //按朝向翻一张图贴上去，alpha 小于 1 就是半透明叠加
-    private static void drawLeafOnce(Graphics g, BufferedImage img, int screenX, int screenY, int size, int v, float alpha) {
-        int sx1 = 0;
-        int sy1 = 0;
-        int sx2 = img.getWidth();
-        int sy2 = img.getHeight();
-
-        if ((v & 1) != 0) {
-            sx1 = img.getWidth();
-            sx2 = 0;
-        }
-        if ((v & 2) != 0) {
-            sy1 = img.getHeight();
-            sy2 = 0;
-        }
-
-        Graphics2D g2 = (Graphics2D) g.create();
-        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-        g2.drawImage(img, screenX, screenY, screenX + size, screenY + size, sx1, sy1, sx2, sy2, null);
-        g2.dispose();
-    }
-
-    //同一种方块按四层各出一张，越靠后越暗，只算一次
-    private static BufferedImage[] layerImages(BufferedImage base) {
-        return layerImages(base, LAYER_SHADES);
-    }
-
-    private static BufferedImage[] layerImages(BufferedImage base, int[] shades) {
-        BufferedImage[] arr = new BufferedImage[GameMap.LAYER_COUNT];
-        if (base == null) return arr;
-
-        for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
-            arr[layer] = darken(base, shades[layer]);
-        }
-        return arr;
-    }
-
-    //按透明度乘一遍颜色，透明的地方还是透明
-    private static BufferedImage darken(BufferedImage src, int shade) {
-        if (shade <= 0) return src;
-
-        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        double keep = 1.0 - shade / 255.0;
-        for (int y = 0; y < src.getHeight(); y++) {
-            for (int x = 0; x < src.getWidth(); x++) {
-                int argb = src.getRGB(x, y);
-                int a = (argb >>> 24) & 0xff;
-                int r = (int) (((argb >> 16) & 0xff) * keep);
-                int gg = (int) (((argb >> 8) & 0xff) * keep);
-                int b = (int) ((argb & 0xff) * keep);
-                out.setRGB(x, y, (a << 24) | (r << 16) | (gg << 8) | b);
-            }
-        }
-        return out;
-    }
-
-    //叶子有镂空、水是半透明的，后面那层得一起画
-    private static boolean isSeeThrough(int blockType) {
-        return blockType == GameMap.LEAVES || blockType == GameMap.WATER;
-    }
-
-    //近景不压，越往后越暗
-    //其他方块每层压多暗，最前面那层不压
-    private static final int[] LAYER_SHADES = {0, 72, 118, 154};
-    //石头把最亮那档去掉，整体顺延，最深再加深
-    private static final int[] STONE_SHADES = {72, 118, 154, 196};
-
-    private static int layerShade(int layer) {
-        if (layer == 0) return 0;
-        else if (layer == 1) return 72;
-        else if (layer == 2) return 118;
-        else return 154;
-    }
-
-    //按方块种类和所在层给画笔上色，top 为 true 时取草方块顶上那一条
-    private boolean setBlockColor(Graphics g, int layer, int blockType, boolean top) {
-        if (top) {
-            if (layer == 0) g.setColor(COLOR_GRASS_FG);
-            else if (layer == 1) g.setColor(COLOR_GRASS_MID);
-            else if (layer == 2) g.setColor(COLOR_GRASS_BG);
-            else g.setColor(COLOR_GRASS_FAR);
-            return true;
-        }
-
-        if (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK) {
-            if (layer == 0) g.setColor(COLOR_DIRT_FG);
-            else if (layer == 1) g.setColor(COLOR_DIRT_MID);
-            else if (layer == 2) g.setColor(COLOR_DIRT_BG);
-            else g.setColor(COLOR_DIRT_FAR);
-
-        } else if (blockType == GameMap.STONE) {
-            if (layer == 0) g.setColor(COLOR_STONE_FG);
-            else if (layer == 1) g.setColor(COLOR_STONE_MID);
-            else if (layer == 2) g.setColor(COLOR_STONE_BG);
-            else g.setColor(COLOR_STONE_FAR);
-
-        } else if (blockType == GameMap.WOOD) {
-            if (layer == 0) g.setColor(COLOR_WOOD_FG);
-            else if (layer == 1) g.setColor(COLOR_WOOD_MID);
-            else if (layer == 2) g.setColor(COLOR_WOOD_BG);
-            else g.setColor(COLOR_WOOD_FAR);
-
-        } else if (blockType == GameMap.LEAVES) {
-            if (layer == 0) g.setColor(COLOR_LEAVES_FG);
-            else if (layer == 1) g.setColor(COLOR_LEAVES_MID);
-            else if (layer == 2) g.setColor(COLOR_LEAVES_BG);
-            else g.setColor(COLOR_LEAVES_FAR);
-
-        } else if (blockType == GameMap.PLANKS) {
-            if (layer == 0) g.setColor(COLOR_PLANKS_FG);
-            else if (layer == 1) g.setColor(COLOR_PLANKS_MID);
-            else if (layer == 2) g.setColor(COLOR_PLANKS_BG);
-            else g.setColor(COLOR_PLANKS_FAR);
-
-        } else {
-            return false;
-        }
-        return true;
-    }
-
-    //描边颜色，行是当前选中层、列是方块所在层，离选中层越远越淡
-    private void setLineColor(Graphics g, int layer) {
-        g.setColor(LINE_TABLE[currentLayer][layer]);
-    }
-
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -684,6 +225,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g.setColor(SKY_BLUE);
         g.fillRect(0, 0, getWidth(), getHeight());
 
+        BlockRenderer renderer = new BlockRenderer(gameMap, blockSize, cameraX, cameraY, currentLayer);
+
         for (int x = startX; x < endX; x++) {
             for (int y = startY; y < endY; y++) {
                 //先从近处往外找，碰到不透明的就停，后面的都被挡住了
@@ -693,7 +236,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     if (block == GameMap.AIR) continue;
 
                     from = layer;
-                    if (!isSeeThrough(block)) break;
+                    if (!BlockRenderer.isSeeThrough(block)) break;
                 }
                 if (from < 0) continue;
 
@@ -702,7 +245,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     int block = gameMap.getBlock(x, y, layer);
                     if (block == GameMap.AIR) continue;
 
-                    drawBlock(g, x, y, layer, block);
+                    renderer.draw(g, x, y, layer, block);
                 }
             }
         }
@@ -753,7 +296,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
             }
 
-            drawHUD(g);
+            HudRenderer.draw(g, getWidth(), getHeight(),
+                hp, maxHp, hg, maxHg, am, maxAm,
+                saturation, hurtFlash, foodFlash,
+                hotbar, selectedSlot);
         }
 
         if (inventoryOpen || tableOpen) drawInventory(g);
@@ -784,7 +330,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 ItemStack stack = craftGrid[row * size + col];
                 if (stack != null && stack.type != GameMap.AIR) {
-                    drawItemIcon(g, stack, x + 4, y + 4, SLOT - 8);
+                    HudRenderer.drawItemIcon(g, stack, x + 4, y + 4, SLOT - 8);
                 }
             }
         }
@@ -802,7 +348,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         ItemStack out = Crafting.result(craftGrid, size);
         if (out != null) {
-            drawItemIcon(g, out.type, out.count, resultX + 4, resultY + 4, SLOT - 8);
+            HudRenderer.drawItemIcon(g, out.type, out.count, resultX + 4, resultY + 4, SLOT - 8);
         }
 
         //下面四排存储，最后一排是快捷栏
@@ -816,7 +362,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             ItemStack stack = getSlotItem(i);
             if (stack != null && stack.type != GameMap.AIR) {
-                drawItemIcon(g, stack, x + 4, y + 4, SLOT - 8);
+                HudRenderer.drawItemIcon(g, stack, x + 4, y + 4, SLOT - 8);
             }
 
             //最下面一排是快捷栏，标出选中的那格
@@ -828,7 +374,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //吸附在鼠标上的那一堆
         if (cursorStack != null) {
-            drawItemIcon(g, cursorStack, mouseX - 14, mouseY - 14, 28);
+            HudRenderer.drawItemIcon(g, cursorStack, mouseX - 14, mouseY - 14, 28);
         }
 
     }
@@ -840,109 +386,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g.drawRect(x, y, SLOT, SLOT);
     }
 
-    //饱和度贴着鸡腿的轮廓描边，满一整格用厚的，只剩零头用薄的
-    private void drawSaturation(Graphics g, int startX, int startY, int maxCount, double saturation) {
-        int size = 16;
-        int gap = 4;
-
-        for (int i = 0; i < maxCount; i++) {
-            double cover = saturation - i;
-            if (cover <= 0) return;
-
-            int x = startX + i * (size + gap);
-
-            if (cover >= 1.0 && foodRingThick != null) {
-                g.drawImage(foodRingThick, x - 3, startY - 3, null);
-            } else if (foodRingThin != null) {
-                g.drawImage(foodRingThin, x - 2, startY - 2, null);
-            }
-        }
-    }
-
     //把图标放大到指定尺寸，再往外扩一圈同色描边，形状跟着原图走
-    private static BufferedImage makeOutlined(BufferedImage icon, int size, int ring, Color color) {
-        if (icon == null) return null;
-
-        BufferedImage base = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D bg = base.createGraphics();
-        bg.drawImage(icon, 0, 0, size, size, null);
-        bg.dispose();
-
-        BufferedImage tinted = tintImage(base, color);
-        BufferedImage out = new BufferedImage(size + ring * 2, size + ring * 2, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = out.createGraphics();
-
-        //八个方向各铺一遍，就是一圈跟着轮廓走的边
-        for (int dx = -ring; dx <= ring; dx++) {
-            for (int dy = -ring; dy <= ring; dy++) {
-                if (dx * dx + dy * dy > ring * ring) continue;
-                g2.drawImage(tinted, ring + dx, ring + dy, null);
-            }
-        }
-
-        //中间挖空，只留外面那一圈，画的时候就不会盖住鸡腿本身
-        g2.setComposite(AlphaComposite.DstOut);
-        g2.drawImage(base, ring, ring, null);
-        g2.setComposite(AlphaComposite.SrcOver);
-
-        g2.dispose();
-        return out;
-    }
-
     //整张图提亮一点，不透明的像素才动，透明的地方保持原样
-    private static BufferedImage brighten(BufferedImage src, double factor) {
-        if (src == null) return null;
-
-        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
-
-        for (int y = 0; y < src.getHeight(); y++) {
-            for (int x = 0; x < src.getWidth(); x++) {
-                int argb = src.getRGB(x, y);
-                int a = (argb >>> 24) & 0xff;
-                if (a == 0) continue;
-
-                int r = Math.min(255, (int) (((argb >> 16) & 0xff) * factor));
-                int g = Math.min(255, (int) (((argb >> 8) & 0xff) * factor));
-                int b = Math.min(255, (int) ((argb & 0xff) * factor));
-
-                out.setRGB(x, y, (a << 24) | (r << 16) | (g << 8) | b);
-            }
-        }
-        return out;
-    }
-
     //整张图的透明度压一档，水才透得出背后的东西
-    private static BufferedImage translucent(BufferedImage src, float alpha) {
-        if (src == null) return null;
-
-        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        int a = (int) (255 * alpha);
-
-        for (int y = 0; y < src.getHeight(); y++) {
-            for (int x = 0; x < src.getWidth(); x++) {
-                int argb = src.getRGB(x, y);
-                out.setRGB(x, y, (a << 24) | (argb & 0x00ffffff));
-            }
-        }
-        return out;
-    }
-
     //只换颜色，形状和透明度都留着
-    private static BufferedImage tintImage(BufferedImage src, Color color) {
-        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
-
-        for (int y = 0; y < src.getHeight(); y++) {
-            for (int x = 0; x < src.getWidth(); x++) {
-                int argb = src.getRGB(x, y);
-                int a = (argb >>> 24) & 0xff;
-                if (a == 0) continue;
-
-                out.setRGB(x, y, (a << 24) | (color.getRGB() & 0x00ffffff));
-            }
-        }
-        return out;
-    }
-
     private int panelWidth() {
         return 9 * SLOT + 24;
     }
@@ -957,44 +404,6 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     private int panelY(int size) {
         return (getHeight() - panelHeight(size)) / 2;
-    }
-
-    //带耐久的格子走这个，画完图标再补一条耐久
-    private void drawItemIcon(Graphics g, ItemStack stack, int x, int y, int size) {
-        drawItemIcon(g, stack.type, stack.count, x, y, size);
-
-        int max = GameMap.toolDurability(stack.type);
-        if (max <= 0 || stack.durability >= max) return;
-
-        float percent = stack.durability / (float) max;
-        int barY = y + size - 3;
-
-        g.setColor(Color.BLACK);
-        g.fillRect(x, barY, size, 3);
-
-        //绿到红，越用越红
-        g.setColor(new Color(255 - (int) (percent * 200), (int) (percent * 200), 0));
-        g.fillRect(x, barY, Math.max(1, (int) (size * percent)), 2);
-    }
-
-    //方块和物品的图标统一从这里画，快捷栏和背包共用
-    private void drawItemIcon(Graphics g, int type, int count, int x, int y, int size) {
-        BufferedImage[] icons = BLOCK_IMAGES.get(type);
-        BufferedImage icon = ITEM_IMAGES.get(type);
-        if (icon == null && icons != null) icon = icons[0];
-
-        if (icon != null) {
-            g.drawImage(icon, x, y, size, size, null);
-        } else if (setBlockColor(g, 0, type, false)) {
-            g.fillRect(x, y, size, size);
-        }
-
-        //一个的东西不显示数字，原版也是这样
-        if (count > 1) {
-            g.setColor(Color.WHITE);
-            g.setFont(new Font("Arial", Font.BOLD, 14));
-            g.drawString(String.valueOf(count), x + size - 16, y + size - 2);
-        }
     }
 
     //界面开着的时候：点合成格摆材料，点产出格取东西，点最下面一排换快捷栏
