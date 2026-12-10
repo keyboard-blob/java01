@@ -9,28 +9,183 @@ public class GameMap {
     private int[][][] map;
     //每一列的地表高度，画图时按深度压暗要用
     private int[] surfaceHig;
-    //方块和物品共用一套编号，0是空气
+
+    //水的等级：0 是源，1~7 越来越浅，8 是正在下落
+    private int[][][] waterLevel;
+
+    //灌水用的队列，别每次新建
+    private final java.util.ArrayDeque<int[]> waterQueue = new java.util.ArrayDeque<>();
+    public static final int LAYER_COUNT = 4;
+
+    //方块从 0 开始一个挨一个，判断“是不是方块”只要比大小
     public static final int AIR = 0;
     public static final int DIRT = 1;
     public static final int GRASS_BLOCK = 2;
-    public static final int LAYER_COUNT = 4;
     public static final int STONE = 3;
     public static final int WOOD = 4;
     public static final int LEAVES = 5;
     public static final int PLANKS = 6;
+    public static final int CRAFTING_TABLE = 7;
+    public static final int WATER = 8;
+    public static final int LAVA = 9;
+    public static final int SAND = 10;
+    public static final int SNOW = 11;
+    
+    //方块编号的末尾，超过它就不是方块
+    public static final int LAST_BLOCK = SNOW;
 
-    public static final int stick = 7;
-    public static final int wooden_pickaxe = 8;
-    public static final int wooden_axe = 9;
-    public static final int wooden_shovel = 10;
-    public static final int wooden_sword = 11;
-    public static final int stone_pickaxe = 12;
-    public static final int stone_axe = 13;
-    public static final int stone_shovel = 14;
-    public static final int stone_sword = 15;
+    //物品和工具从 100 起，同样一个挨一个
+    public static final int stick = 100;
+    public static final int wooden_pickaxe = 101;
+    public static final int wooden_axe = 102;
+    public static final int wooden_shovel = 103;
+    public static final int wooden_sword = 104;
+    public static final int stone_pickaxe = 105;
+    public static final int stone_axe = 106;
+    public static final int stone_shovel = 107;
+    public static final int stone_sword = 108;
+    public static final int APPLE = 109;
 
-    public static final int CRAFTING_TABLE = 16;
-    public static final int APPLE = 17;
+    //水的等级，越靠近源越小
+    public int getWaterLevel(int x, int y, int z) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return -1;
+        return waterLevel[x][y][z];
+    }
+
+    public void setWaterLevel(int x, int y, int z, int level) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        waterLevel[x][y][z] = level;
+    }
+
+    //每调一次就把流动水重算一遍：先清干净，再从源方块重新灌
+    //每个 tick 让水往前走一步：先下落，落到底再往两边铺，越铺越浅
+    //照原版的规矩走一步：源往下供、往两边铺；流水没有更足的支撑就逐级变浅
+    public void tickWater() {
+        int height = map[0].length;
+
+        //这一轮只处理已有的水，新流出来的下轮再说，才看得出流动
+        waterQueue.clear();
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < height; y++) {
+                if (map[x][y][0] == WATER) {
+                    waterQueue.add(new int[]{x, y});
+                }
+            }
+        }
+
+        while (!waterQueue.isEmpty()) {
+            int[] cell = waterQueue.poll();
+            int x = cell[0];
+            int y = cell[1];
+
+            if (map[x][y][0] != WATER) continue;
+
+            int level = waterLevel[x][y][0];
+
+            int belowType = (y + 1 < height) ? map[x][y + 1][0] : AIR;
+            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][0] : 0;
+
+            //1. 下落中的水：下面空就继续落；下面已经是水就等着；落到实心才铺开
+            if (level == 8) {
+                if (belowType == AIR) {
+                    setWater(x, y + 1, 8);
+                    continue;
+                }
+                if (belowType == WATER) {
+                    //水柱中间：上面还在浇就一直当柱子，上面断了就转成普通流水等它干掉
+                    if (y > 0 && map[x][y - 1][0] == WATER) {
+                        continue;
+                    }
+
+                    waterLevel[x][y][0] = 1;
+                    continue;
+                }
+
+                waterLevel[x][y][0] = 1;
+                spreadWater(x, y, 2);
+                continue;
+            }
+
+            //2. 普通水：下面空了就往下落，落下去的水记成 8
+            if (belowType == AIR) {
+                setWater(x, y + 1, 8);
+
+                //流水被往下引之后自己也稀一档，源不受影响
+                if (level != 0) {
+                    int thinner = level + 1;
+                    if (thinner > 7) {
+                        map[x][y][0] = AIR;
+                        waterLevel[x][y][0] = 0;
+                    } else {
+                        waterLevel[x][y][0] = thinner;
+                    }
+                }
+                continue;
+            }
+
+            //3. 下面还是下落中的水柱：先别横向散开，但该干掉还得干掉
+            boolean shaftBelow = belowType == WATER && belowLevel == 8;
+
+            //4. 源：落不下去才往两边铺；给柱子供水的时候不铺
+            if (level == 0) {
+                if (!shaftBelow) spreadWater(x, y, 1);
+                continue;
+            }
+
+            //5. 流水：没人养就逐级变浅，浅过 7 就没了
+            if (!isFed(x, y, level)) {
+                int thinner = level + 1;
+
+                if (thinner > 7) {
+                    map[x][y][0] = AIR;
+                    waterLevel[x][y][0] = 0;
+                } else {
+                    waterLevel[x][y][0] = thinner;
+                }
+                continue;
+            }
+
+            if (shaftBelow) continue;
+
+            spreadWater(x, y, level + 1);
+        }
+
+    }
+
+    //放一格水
+    private void setWater(int x, int y, int level) {
+        map[x][y][0] = WATER;
+        waterLevel[x][y][0] = level;
+    }
+
+    //这一格还有没有水在供：上面有水浇下来，或者左右有更浅的水
+    private boolean isFed(int x, int y, int level) {
+        //上面只要有水就算，正在下落的水柱也是来源
+        if (y > 0 && map[x][y - 1][0] == WATER) return true;
+
+        if (x > 0 && map[x - 1][y][0] == WATER && waterLevel[x - 1][y][0] < level) return true;
+        if (x + 1 < map.length && map[x + 1][y][0] == WATER && waterLevel[x + 1][y][0] < level) return true;
+
+        return false;
+    }
+
+    //往左右空气里铺，等级超过 7 就不铺了
+    private void spreadWater(int x, int y, int level) {
+        if (level > 7) return;
+
+        for (int dx = -1; dx <= 1; dx += 2) {
+            int nx = x + dx;
+            if (nx < 0 || nx >= map.length) continue;
+            if (map[nx][y][0] != AIR) continue;
+
+            setWater(nx, y, level);
+        }
+    }
+
+            //编号落在方块区间就是方块
+    public static boolean isBlockType(int type) {
+        return type >= AIR && type <= LAST_BLOCK;
+    }
 
     //工具耐久，原版木 59、石 131，其他东西返回 0
     public static int toolDurability(int type) {
@@ -44,12 +199,12 @@ public class GameMap {
         return toolDurability(type) > 0;
     }
 
-    public static final int WATER = 17;
 
 
     public GameMap(int mapWidth, int mapHeigh) {
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
+        waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
 
         //地表高度随机游走，走偏了就夹回中间
         surfaceHig = new int[mapWidth];
@@ -167,15 +322,18 @@ public class GameMap {
 
     //越界当作实心，调用方就不用每次判边界
     public int getBlock(int x, int y, int z) {
-        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length || z < 0 || z >= map[0][0].length) {
             return -1;
         }
         return map[x][y][z];
     }
 
     public void setBlock(int x, int y, int z, int blockType) {
-        if (x >= 0 && y >= 0 && x < map.length && y < map[0].length) {
+        if (x >= 0 && y >= 0 && x < map.length && y < map[0].length && z >= 0 && z < map[0][0].length) {
             map[x][y][z] = blockType;
+
+            //换成不是水的东西，等级跟着归零
+            if (blockType != WATER) waterLevel[x][y][z] = 0;
         }
     }
 }

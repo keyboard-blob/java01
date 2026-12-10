@@ -68,6 +68,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //饿到 0 之后扣血的计时，秒
     private double starveTimer = 0;
 
+    //水流动的节流计数
+    private int waterTick = 0;
+
     //回血计时，秒
     private double regenTimer = 0;
     //掉饱食度时鸡腿也闪一下
@@ -98,6 +101,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private final double JUMP_POWER = -0.22;
 
     private boolean left, right;
+    //W 有没有按住，水里上浮要看它
+    private boolean upHeld = false;
     private boolean isJumping = false;
     private boolean isLeftMouseDown = false;
     //背包或者工作台开着的时候，世界照跑但不挖不放
@@ -205,6 +210,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseWheelListener(this);
 
         hotbar[0] = new ItemStack(GameMap.CRAFTING_TABLE, 64);
+
+        hotbar[1] = new ItemStack(GameMap.WATER, 64);
         new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -243,8 +250,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    //挡人的方块，水是能走进去的
     private boolean isSolid(int gridX, int gridY) {
-        return gameMap.getBlock(gridX, gridY, 0) != GameMap.AIR;
+        int block = gameMap.getBlock(gridX, gridY, 0);
+        return block != GameMap.AIR && block != GameMap.WATER;
+    }
+
+    //脚下那格是不是水；按脚判，人才浮得满，不然半身就卡住
+    private boolean isInWater() {
+        int x1 = (int) Math.floor(playerX);
+        int x2 = (int) Math.floor(playerX + 0.49);
+        int feet = (int) Math.floor(playerY - 0.2);
+
+        return gameMap.getBlock(x1, feet, 0) == GameMap.WATER
+                || gameMap.getBlock(x2, feet, 0) == GameMap.WATER;
     }
 
     //左上角三条状态，底部快捷栏
@@ -333,6 +352,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int screenX = x * blockSize - (int) (cameraX * blockSize);
         int screenY = y * blockSize - (int) (cameraY * blockSize);
 
+        //水按等级决定画多高，只有最上面那格才按等级缩，下面的都是满格
+        if (blockType == GameMap.WATER) {
+            int level = gameMap.getWaterLevel(x, y, layer);
+            boolean hasWaterAbove = gameMap.getBlock(x, y - 1, layer) == GameMap.WATER;
+
+            int height = hasWaterAbove || level >= 8
+                    ? blockSize
+                    : blockSize - level * blockSize / 8;
+
+            BufferedImage[] water = BLOCK_IMAGES.get(GameMap.WATER);
+            if (water != null && water[layer] != null) {
+                g.drawImage(water[layer], screenX, screenY + (blockSize - height), blockSize, height, null);
+            } else {
+                g.setColor(new Color(70, 130, 220, 190));
+                g.fillRect(screenX, screenY + (blockSize - height), blockSize, height);
+            }
+            return;
+        }
+
         BufferedImage[] imgs = BLOCK_IMAGES.get(blockType);
         if (imgs != null && imgs[layer] != null) {
             //叶子每格换个朝向，不然整片一模一样
@@ -394,6 +432,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         BLOCK_IMAGES.put(GameMap.WOOD, layerImages(loadImage("res/blocks/oak_log.png")));
         BLOCK_IMAGES.put(GameMap.LEAVES, layerImages(tint(loadImage("res/blocks/oak_leaves.png"), new Color(70, 130, 60))));
         BLOCK_IMAGES.put(GameMap.PLANKS, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
+                tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
 
         BLOCK_IMAGES.put(GameMap.CRAFTING_TABLE, layerImages(loadImage("res/blocks/crafting_table_front.png")));
 
@@ -522,9 +562,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return out;
     }
 
-    //叶子有镂空，后面那层得露出来
+    //叶子有镂空、水是半透明的，后面那层得一起画
     private static boolean isSeeThrough(int blockType) {
-        return blockType == GameMap.LEAVES;
+        return blockType == GameMap.LEAVES || blockType == GameMap.WATER;
     }
 
     //近景不压，越往后越暗
@@ -808,6 +848,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g2.setComposite(AlphaComposite.SrcOver);
 
         g2.dispose();
+        return out;
+    }
+
+    //整张图的透明度压一档，水才透得出背后的东西
+    private static BufferedImage translucent(BufferedImage src, float alpha) {
+        if (src == null) return null;
+
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        int a = (int) (255 * alpha);
+
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                int argb = src.getRGB(x, y);
+                out.setRGB(x, y, (a << 24) | (argb & 0x00ffffff));
+            }
+        }
         return out;
     }
 
@@ -1123,6 +1179,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         else if (mouseCurrentBlockType == GameMap.LEAVES) return MIN_MAX_BREAK_PROGRESS;
         else if (mouseCurrentBlockType == GameMap.PLANKS) return MED_MAX_BREAK_PROGRESS;
         else if (mouseCurrentBlockType == GameMap.CRAFTING_TABLE) return MED_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.WATER) return MIN_MAX_BREAK_PROGRESS;
 
         return -1;
     }
@@ -1303,14 +1360,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    //编号在方块区间里才能放到地上
     private boolean isBlock(ItemStack currentItem) {
-        if (currentItem.type >= GameMap.AIR && currentItem.type <= GameMap.PLANKS) {
-            return true;
-        } else if (currentItem.type == GameMap.CRAFTING_TABLE) {
-            return true;
-        } else {
-            return false;
-        }
+        return GameMap.isBlockType(currentItem.type);
     }
 
     //右键放方块，放完扣数量
@@ -1352,9 +1404,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int bodyGridY = (int) (playerY - 0.5);
         int headGridY = (int) (playerY - 1.5);
 
+        //水里泡着：移速减半、慢慢下沉
+        boolean inWater = isInWater();
+
         //跑起来乘 1.6，潜行只有四成速度
         double moveSpeed = speed;
-        if (sneaking) moveSpeed *= 0.4;
+        if (inWater) moveSpeed *= 0.5;
+        else if (sneaking) moveSpeed *= 0.4;
         else if (sprinting) moveSpeed *= 1.6;
 
         //脚下踩的那一格，潜行时用来判断前面还有没有地
@@ -1392,7 +1448,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
 
         //竖直先算目的地，头顶撞到就贴住天花板
-        velocityY += GRAVITY * deltaTime;
+        if (inWater) {
+            //水里：重力很轻，慢慢沉；按着跳键就往上浮
+            velocityY += GRAVITY * 0.15 * deltaTime;
+            if (velocityY > 0.035) velocityY = 0.035;
+
+            if (upHeld && velocityY > -0.055) {
+                velocityY -= 0.01 * deltaTime;
+            }
+        } else {
+            velocityY += GRAVITY * deltaTime;
+        }
+
         double nextY = playerY + velocityY * deltaTime;
 
         if (velocityY < 0) {
@@ -1416,20 +1483,33 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int leftFootX = (int) playerX;
         int rightFootX = (int) (playerX + 0.49);
 
-        boolean leftOnGround = gameMap.getBlock(leftFootX, footGridY, 0) != GameMap.AIR;
-        boolean rightOnGround = gameMap.getBlock(rightFootX, footGridY, 0) != GameMap.AIR;
+        boolean leftOnGround = isSolid(leftFootX, footGridY);
+        boolean rightOnGround = isSolid(rightFootX, footGridY);
 
         if (leftOnGround || rightOnGround) {
-            playerY = footGridY;
-            velocityY = 0;
+            //水里踩着底又按着跳键：别把人钉在底部，往上顶一下让他浮起来
+            if (inWater && upHeld) {
+                playerY = footGridY - 0.05;
+                velocityY = -0.01;
+                isJumping = true;
+                fallPeakY = playerY;
+            } else {
+                playerY = footGridY;
+                velocityY = 0;
 
-            //落地结算摔伤：5 格起步 1 点，每多一格加 1 点
-            int fall = (int) Math.floor(playerY - fallPeakY);
-            int damage = fall - 4;
-            if (damage > 0) hurt(damage);
+                //泡在水里的时候不计摔落高度，落水不受伤
+                if (inWater) {
+                    fallPeakY = playerY;
+                }
 
-            fallPeakY = playerY;
-            isJumping = false;
+                //落地结算摔伤：5 格起步 1 点，每多一格加 1 点
+                int fall = inWater ? 0 : (int) Math.floor(playerY - fallPeakY);
+                int damage = fall - 4;
+                if (damage > 0) hurt(damage);
+
+                fallPeakY = playerY;
+                isJumping = false;
+            }
         } else {
             isJumping = true;
             if (playerY < fallPeakY) fallPeakY = playerY;
@@ -1470,6 +1550,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     private void updateGame() {
+
+        //水每 10 帧算一次，跟原版一样慢慢流
+        waterTick++;
+        if (waterTick >= 10) {
+            waterTick = 0;
+            gameMap.tickWater();
+        }
 
         //背包开着的时候世界照跑，只是不挖不放
 
@@ -1548,9 +1635,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             sneaking = true;
             sprinting = false;
         }
-        if (key == KeyEvent.VK_W && !isJumping) {
-            velocityY = JUMP_POWER;
-            isJumping = true;
+        if (key == KeyEvent.VK_W) {
+            upHeld = true;
+
+            //水里不给起跳，只能慢慢浮，不然触底一按就弹很高
+            if (!isInWater() && !isJumping) {
+                velocityY = JUMP_POWER;
+                isJumping = true;
+            }
         }
 
         if (key == KeyEvent.VK_SPACE) {
@@ -1587,6 +1679,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
         if (key == KeyEvent.VK_SHIFT) {
             sneaking = false;
+        }
+        if (key == KeyEvent.VK_W) {
+            upHeld = false;
         }
     }
 
@@ -1643,7 +1738,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         } else if (rotation < 0) {
             selectedSlot--;
-            if (selectedSlot <= 0) {
+            if (selectedSlot < 0) {
                 selectedSlot = 8;
             }
         }
