@@ -30,7 +30,7 @@ public class GameMap {
     public static final int LAVA = 9;
     public static final int SAND = 10;
     public static final int SNOW = 11;
-    
+
     //方块编号的末尾，超过它就不是方块
     public static final int LAST_BLOCK = SNOW;
 
@@ -182,7 +182,7 @@ public class GameMap {
         }
     }
 
-            //编号落在方块区间就是方块
+    //编号落在方块区间就是方块
     public static boolean isBlockType(int type) {
         return type >= AIR && type <= LAST_BLOCK;
     }
@@ -200,8 +200,9 @@ public class GameMap {
     }
 
 
-
     public GameMap(int mapWidth, int mapHeigh) {
+
+        int gridWidth = 0;
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
@@ -220,9 +221,10 @@ public class GameMap {
             surfaceHig[x] = (int) currentHig;
         }
 
+        //先把地形老老实实铺一遍
         for (int x = 0; x < mapWidth; x++) {
-            //从上往下铺，草、泥土、石头
             int h = surfaceHig[x];
+
             for (int y = 0; y < mapHeigh; y++) {
                 if (y < h) {
                     map[x][y][0] = AIR;
@@ -244,11 +246,6 @@ public class GameMap {
                     map[x][y][1] = STONE;
                     map[x][y][2] = STONE;
                     map[x][y][3] = DIRT;
-                } else if (y <= h + 9) {
-                    map[x][y][0] = STONE;
-                    map[x][y][1] = STONE;
-                    map[x][y][2] = STONE;
-                    map[x][y][3] = STONE;
                 } else {
                     map[x][y][0] = STONE;
                     map[x][y][1] = STONE;
@@ -257,6 +254,21 @@ public class GameMap {
                 }
             }
         }
+
+        //再在地形上挖湖：每格小概率起一个，宽度和深度都随机
+        Random lakeRand = new Random();
+        for (int x = 12; x < mapWidth - 12; x++) {
+            if (lakeRand.nextDouble() >= 0.02) continue;
+
+            int half = 2 + lakeRand.nextInt(9);
+            int maxDepth = 3 + lakeRand.nextInt(4);
+
+            generateLake(x, half, maxDepth);
+
+            //挖完跳过去，免得几个湖叠在一起
+            x += half * 2;
+        }
+
 
         int startX = 0;
         int startY = 0;
@@ -314,7 +326,143 @@ public class GameMap {
         }
     }
 
-    //某一列的地表在第几格，越界就返回地图中间
+    //在地形上挖一个湖：湖面平，岸边做成缓坡，每列最多差一格，走得上走得过
+    private void generateLake(int centerX, int half, int maxDepth) {
+        int[] original = surfaceHig.clone();
+
+        //水面取这片里最深的那一列：岸只会比水面高，绝不会低，水就漏不出去
+        int surfaceY = original[centerX];
+        for (int dx = -half - 2; dx <= half + 2; dx++) {
+            int x = centerX + dx;
+            if (x < 0 || x >= map.length) continue;
+
+            surfaceY = Math.max(surfaceY, original[x]);
+        }
+
+        //1. 湖面这一片先挖到水面高度
+        for (int dx = -half; dx <= half; dx++) {
+            int x = centerX + dx;
+            if (x < 0 || x >= map.length) continue;
+
+            adjustColumnTop(x, surfaceY);
+        }
+
+        //2. 两岸做缓坡：从水面往上爬，一次一格，追上原地形就停
+        int margin = Math.max(2, half / 2) + 8;
+
+        for (int side = -1; side <= 1; side += 2) {
+            int prev = surfaceY;
+
+            for (int dx = half + 1; dx <= half + margin; dx++) {
+                int x = centerX + side * dx;
+                if (x < 0 || x >= map.length) break;
+
+                int want = original[x];
+                int h = (want < prev) ? Math.max(want, prev - 1) : Math.min(want, prev + 1);
+
+                adjustColumnTop(x, h);
+                prev = h;
+
+                if (h == want) break;
+            }
+        }
+
+        //3. 按抛物线往下灌水
+        for (int dx = -half; dx <= half; dx++) {
+            int x = centerX + dx;
+            if (x < 0 || x >= map.length) continue;
+
+            double ratio = (double) dx / half;
+            int depth = (int) (maxDepth * (1 - ratio * ratio));
+            int bottom = surfaceY + Math.max(depth, 1);
+
+            for (int y = surfaceY; y < bottom && y < map[0].length; y++) {
+                map[x][y][0] = WATER;
+                map[x][y][1] = DIRT;
+                map[x][y][2] = DIRT;
+                map[x][y][3] = AIR;
+
+                waterLevel[x][y][0] = 0;
+            }
+
+            //湖底补土，免得底下本来空着
+            for (int y = bottom; y < bottom + 2 && y < map[0].length; y++) {
+                if (map[x][y][0] != AIR) continue;
+
+                map[x][y][0] = DIRT;
+                map[x][y][1] = DIRT;
+                map[x][y][2] = DIRT;
+            }
+
+            surfaceHig[x] = surfaceY;
+        }
+
+        //4. 整片修草：露天的土变草，埋在下面的一律是土
+        fixGrass(centerX - half - margin - 1, centerX + half + margin + 1);
+    }
+
+    //把一列的地表改到 target：往上就填土，往下就挖空，只动表层
+    private void adjustColumnTop(int x, int target) {
+        int h = surfaceHig[x];
+
+        if (target == h) return;
+
+        if (target > h) {
+            //往下挖：地表到新地表之间挖空
+            for (int y = h; y < target; y++) {
+                map[x][y][0] = AIR;
+                map[x][y][1] = AIR;
+                map[x][y][2] = AIR;
+                map[x][y][3] = AIR;
+            }
+        } else {
+            //往上填：新地表到原地表之间堆土
+            for (int y = target; y < h; y++) {
+                map[x][y][0] = DIRT;
+                map[x][y][1] = DIRT;
+                map[x][y][2] = DIRT;
+                map[x][y][3] = AIR;
+            }
+        }
+
+        //新地表铺草
+        map[x][target][0] = GRASS_BLOCK;
+        map[x][target][1] = DIRT;
+        map[x][target][2] = DIRT;
+        map[x][target][3] = AIR;
+
+        surfaceHig[x] = target;
+    }
+
+    //露天的土铺成草，埋在下面的草一律变土
+    private void fixGrass(int fromX, int toX) {
+        int height = map[0].length;
+
+        for (int x = Math.max(0, fromX); x <= Math.min(map.length - 1, toX); x++) {
+            int top = -1;
+
+            for (int y = 0; y < height; y++) {
+                if (map[x][y][0] == AIR) continue;
+
+                top = y;
+                break;
+            }
+
+            if (top < 0) continue;
+
+            if (map[x][top][0] == DIRT) {
+                map[x][top][0] = GRASS_BLOCK;
+            }
+
+            for (int y = top + 1; y < height; y++) {
+                if (map[x][y][0] == GRASS_BLOCK) {
+                    map[x][y][0] = DIRT;
+                }
+            }
+        }
+    }
+
+        //某一列的地表在第几格，越界就返回地图中间
     public int getSurfaceHeight(int x) {
         if (x < 0 || x >= surfaceHig.length) return surfaceHig.length / 2;
         return surfaceHig[x];
