@@ -22,6 +22,7 @@ public class Crafting {
             new Recipe(new String[]{"L"}, GameMap.PLANKS, 4, true),
             new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
             new Recipe(new String[]{"RRR", "R R", "RRR"}, GameMap.FURNACE, 1, false),
+            new Recipe(new String[]{"C", "S"}, GameMap.TORCH, 4, false),
             new Recipe(new String[]{"P", "P"}, GameMap.stick, 4, false),
 
             new Recipe(new String[]{"PPP", " S ", " S "}, GameMap.wooden_pickaxe, 1, false),
@@ -33,6 +34,26 @@ public class Crafting {
             new Recipe(new String[]{"RR ", "RS ", " S "}, GameMap.stone_axe, 1, false),
             new Recipe(new String[]{" R ", " S ", " S "}, GameMap.stone_shovel, 1, false),
             new Recipe(new String[]{" R ", " R ", " S "}, GameMap.stone_sword, 1, false),
+
+            new Recipe(new String[]{"UUU", " S ", " S "}, GameMap.copper_pickaxe, 1, false),
+            new Recipe(new String[]{"UU ", "US ", " S "}, GameMap.copper_axe, 1, false),
+            new Recipe(new String[]{" U ", " S ", " S "}, GameMap.copper_shovel, 1, false),
+            new Recipe(new String[]{" U ", " U ", " S "}, GameMap.copper_sword, 1, false),
+
+            new Recipe(new String[]{"III", " S ", " S "}, GameMap.iron_pickaxe, 1, false),
+            new Recipe(new String[]{"II ", "IS ", " S "}, GameMap.iron_axe, 1, false),
+            new Recipe(new String[]{" I ", " S ", " S "}, GameMap.iron_shovel, 1, false),
+            new Recipe(new String[]{" I ", " I ", " S "}, GameMap.iron_sword, 1, false),
+
+            new Recipe(new String[]{"GGG", " S ", " S "}, GameMap.gold_pickaxe, 1, false),
+            new Recipe(new String[]{"GG ", "GS ", " S "}, GameMap.gold_axe, 1, false),
+            new Recipe(new String[]{" G ", " S ", " S "}, GameMap.gold_shovel, 1, false),
+            new Recipe(new String[]{" G ", " G ", " S "}, GameMap.gold_sword, 1, false),
+
+            new Recipe(new String[]{"DDD", " S ", " S "}, GameMap.diamond_pickaxe, 1, false),
+            new Recipe(new String[]{"DD ", "DS ", " S "}, GameMap.diamond_axe, 1, false),
+            new Recipe(new String[]{" D ", " S ", " S "}, GameMap.diamond_shovel, 1, false),
+            new Recipe(new String[]{" D ", " D ", " S "}, GameMap.diamond_sword, 1, false),
     };
 
     //把格子摆的东西拿去比对，能合成就返回产物
@@ -75,6 +96,11 @@ public class Crafting {
         if (type == GameMap.WOOD) return 'L';
         if (type == GameMap.PLANKS) return 'P';
         if (type == GameMap.stick) return 'S';
+        if (type == GameMap.COAL || type == GameMap.CHARCOAL) return 'C';
+        if (type == GameMap.COPPER_INGOT) return 'U';
+        if (type == GameMap.IRON_INGOT) return 'I';
+        if (type == GameMap.GOLD_INGOT) return 'G';
+        if (type == GameMap.DIAMOND) return 'D';
         //板岩和石头在配方里当同一种材料
         if (type == GameMap.STONE || type == GameMap.DEEPSLATE) return 'R';
         return '?';

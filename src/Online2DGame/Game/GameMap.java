@@ -13,6 +13,20 @@ public class GameMap {
     //每一列深层板岩从第几行开始，交界线是歪的
     private int[] deepslateTop;
 
+    //每一格的光照，0 全黑 15 全亮，只算当前这层
+    private int[][] light;
+
+    //正在燃烧的熔炉，位置编码成 long，光照要把它们当光源
+    private final java.util.Set<Long> litFurnaces = new java.util.HashSet<>();
+
+    //手里举着的光源，比如拿着的火把
+    private int heldLightX = -1;
+    private int heldLightY = -1;
+    private int heldLightLevel = 0;
+
+    //方块变了就把光照标脏，下一帧重算一次
+    private boolean lightDirty = true;
+
     //水的等级：0 是源，1~7 越来越浅，8 是正在下落
     private int[][][] waterLevel;
 
@@ -45,9 +59,10 @@ public class GameMap {
     public static final int DEEPSLATE_IRON_ORE = 21;
     public static final int DEEPSLATE_GOLD_ORE = 22;
     public static final int DEEPSLATE_DIAMOND_ORE = 23;
+    public static final int TORCH = 24;
 
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = DEEPSLATE_DIAMOND_ORE;
+    public static final int LAST_BLOCK = TORCH;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -67,6 +82,29 @@ public class GameMap {
     public static final int RAW_GOLD = 114;
     public static final int GOLD_INGOT = 115;
     public static final int DIAMOND = 116;
+    public static final int CHARCOAL = 117;
+    public static final int COPPER_INGOT = 118;
+
+    //铜铁金钻四套工具，每套四件
+    public static final int copper_pickaxe = 119;
+    public static final int copper_axe = 120;
+    public static final int copper_shovel = 121;
+    public static final int copper_sword = 122;
+
+    public static final int iron_pickaxe = 123;
+    public static final int iron_axe = 124;
+    public static final int iron_shovel = 125;
+    public static final int iron_sword = 126;
+
+    public static final int gold_pickaxe = 127;
+    public static final int gold_axe = 128;
+    public static final int gold_shovel = 129;
+    public static final int gold_sword = 130;
+
+    public static final int diamond_pickaxe = 131;
+    public static final int diamond_axe = 132;
+    public static final int diamond_shovel = 133;
+    public static final int diamond_sword = 134;
 
     //水的等级，越靠近源越小
     public int getWaterLevel(int x, int y, int z) {
@@ -261,6 +299,12 @@ public class GameMap {
     public static int toolDurability(int type) {
         if (type == wooden_pickaxe || type == wooden_axe || type == wooden_shovel || type == wooden_sword) return 59;
         if (type == stone_pickaxe || type == stone_axe || type == stone_shovel || type == stone_sword) return 131;
+
+        //铜原版没有，取个居中的数；铁 250、金 32、钻石 1561 都是原版
+        if (type == copper_pickaxe || type == copper_axe || type == copper_shovel || type == copper_sword) return 190;
+        if (type == iron_pickaxe || type == iron_axe || type == iron_shovel || type == iron_sword) return 250;
+        if (type == gold_pickaxe || type == gold_axe || type == gold_shovel || type == gold_sword) return 32;
+        if (type == diamond_pickaxe || type == diamond_axe || type == diamond_shovel || type == diamond_sword) return 1561;
         return 0;
     }
 
@@ -276,6 +320,7 @@ public class GameMap {
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
+        light = new int[mapWidth][mapHeigh];
 
         //地表高度随机游走，走偏了就夹回中间
         surfaceHig = new int[mapWidth];
@@ -807,7 +852,130 @@ public class GameMap {
         }
     }
 
-        //某一列的地表在第几格，越界就返回地图中间
+        //这一格现在多亮，0 到 15
+    public int getLight(int x, int y) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 15;
+        return light[x][y];
+    }
+
+    //手里拿着会发光的东西，位置变了才重算
+    public void setHeldLight(int x, int y, int level) {
+        if (x == heldLightX && y == heldLightY && level == heldLightLevel) return;
+
+        heldLightX = x;
+        heldLightY = y;
+        heldLightLevel = level;
+
+        lightDirty = true;
+    }
+
+    //熔炉点着了、灭掉了，都从这里通知光照
+    public void setFurnaceLit(int x, int y, boolean lit) {
+        long key = ((long) x << 32) | (y & 0xffffffffL);
+
+        if (lit) {
+            if (litFurnaces.add(key)) lightDirty = true;
+        } else {
+            if (litFurnaces.remove(key)) lightDirty = true;
+        }
+    }
+
+    //光脏了就重算一次，玩家挖放方块之后才触发
+    public void refreshLightIfDirty() {
+        if (!lightDirty) return;
+
+        lightDirty = false;
+        computeLight();
+    }
+
+    //光是不是挡住：空气和火把透，水叶子和方块挡一部分
+    private boolean blocksLight(int blockType) {
+        return blockType != AIR && blockType != TORCH;
+    }
+
+    //每格透光要扣多少，水扣得多一点
+    private int lightCost(int blockType) {
+        if (blockType == WATER) return 3;
+        if (blockType == LEAVES) return 2;
+
+        return 1;
+    }
+
+    //全图重算一次光照：天空光从露天的地方灌下来，火把再各自往外照
+    private void computeLight() {
+        int height = map[0].length;
+
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < height; y++) {
+                light[x][y] = 0;
+            }
+        }
+
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+
+        //天空光：露天的格子直接给满
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < height; y++) {
+                if (blocksLight(map[x][y][0])) break;
+
+                light[x][y] = 15;
+                queue.add(new int[]{x, y, 15});
+            }
+        }
+
+        //火把：自己那格给 14
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < height; y++) {
+                int here = map[x][y][0];
+
+                //火把和岩浆都发光，岩浆更亮
+                boolean burning = litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
+                if (here != TORCH && here != LAVA && !burning) continue;
+
+                int source = 15;
+
+                light[x][y] = source;
+                queue.add(new int[]{x, y, source});
+            }
+        }
+
+        //手里拿着火把，人也算一个光源
+        if (heldLightLevel > 0 && heldLightX >= 0 && heldLightY >= 0
+                && heldLightX < map.length && heldLightY < height) {
+            if (light[heldLightX][heldLightY] < heldLightLevel) {
+                light[heldLightX][heldLightY] = heldLightLevel;
+                queue.add(new int[]{heldLightX, heldLightY, heldLightLevel});
+            }
+        }
+
+        //从亮的地方往外漫，经过一格扣一点，遇到不透光的就停
+        while (!queue.isEmpty()) {
+            int[] cell = queue.poll();
+            int x = cell[0];
+            int y = cell[1];
+            int level = cell[2];
+
+            if (level <= 1) continue;
+
+            for (int d = 0; d < 4; d++) {
+                int nx = x + (d == 0 ? -1 : d == 1 ? 1 : 0);
+                int ny = y + (d == 2 ? -1 : d == 3 ? 1 : 0);
+
+                if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
+
+                int next = level - lightCost(map[nx][ny][0]);
+                if (next <= light[nx][ny]) continue;
+
+                light[nx][ny] = next;
+
+                if (blocksLight(map[nx][ny][0])) continue;
+
+                queue.add(new int[]{nx, ny, next});
+            }
+        }
+    }
+
+    //某一列的地表在第几格，越界就返回地图中间
     public int getSurfaceHeight(int x) {
         if (x < 0 || x >= surfaceHig.length) return surfaceHig.length / 2;
         return surfaceHig[x];
@@ -822,6 +990,8 @@ public class GameMap {
     }
 
     public void setBlock(int x, int y, int z, int blockType) {
+        //光照要跟着变
+        lightDirty = true;
         if (x >= 0 && y >= 0 && x < map.length && y < map[0].length && z >= 0 && z < map[0][0].length) {
             map[x][y][z] = blockType;
 

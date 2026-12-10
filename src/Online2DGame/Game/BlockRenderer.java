@@ -64,25 +64,54 @@ public final class BlockRenderer {
     private final int offsetX;
     private final int offsetY;
 
-    public BlockRenderer(GameMap map, int blockSize, double cameraX, double cameraY, int currentLayer) {
+    //按中键把高亮关掉，所有层都用最浅的描边
+    private final boolean hideHighlight;
+
+    //只画水（玩家之后再补一遍，人才像泡在水里）
+    private final boolean waterOnly;
+
+    public BlockRenderer(GameMap map, int blockSize, double cameraX, double cameraY,
+            int currentLayer, boolean hideHighlight) {
+        this(map, blockSize, cameraX, cameraY, currentLayer, hideHighlight, false);
+    }
+
+    public BlockRenderer(GameMap map, int blockSize, double cameraX, double cameraY,
+            int currentLayer, boolean hideHighlight, boolean waterOnly) {
         this.map = map;
         this.blockSize = blockSize;
         this.currentLayer = currentLayer;
+        this.hideHighlight = hideHighlight;
+        this.waterOnly = waterOnly;
         this.offsetX = (int) (cameraX * blockSize);
         this.offsetY = (int) (cameraY * blockSize);
     }
 
     //叶子有镂空、水是半透明的，后面那层得一起画
     public static boolean isSeeThrough(int blockType) {
-        return blockType == GameMap.LEAVES || blockType == GameMap.WATER;
+        return blockType == GameMap.LEAVES || blockType == GameMap.WATER
+                || blockType == GameMap.TORCH;
     }
 
-    public void draw(Graphics g, int x, int y, int layer, int blockType) {
+    public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
         if (blockType == GameMap.AIR) return;
+
+        //这一趟只负责水，或者只负责除水以外的
+        if (waterOnly != (blockType == GameMap.WATER)) return;
 
         //世界坐标减摄像机偏移才是屏幕坐标
         int screenX = x * blockSize - offsetX;
         int screenY = y * blockSize - offsetY;
+
+        //火把不铺满整格，只画中间一根，也不吃光照
+        if (blockType == GameMap.TORCH) {
+            BufferedImage[] torch = Textures.BLOCK_IMAGES.get(GameMap.TORCH);
+
+            if (torch != null && torch[layer] != null) {
+                int w = blockSize / 2;
+                g.drawImage(torch[layer], screenX + (blockSize - w) / 2, screenY, w, blockSize, null);
+            }
+            return;
+        }
 
         //水按等级决定画多高，只有最上面那格才按等级缩，下面的都是满格
         if (blockType == GameMap.WATER) {
@@ -103,13 +132,34 @@ public final class BlockRenderer {
             return;
         }
 
+        //黑到看不见的地方就别贴图了，直接刷一块黑，省一次绘制
+        int shadeFirst = shadeAt(x, y, layer);
+
+        if (shadeFirst >= 235 && !isSeeThrough(blockType)) {
+            g.setColor(Color.BLACK);
+            g.fillRect(screenX, screenY, blockSize, blockSize);
+            return;
+        }
+
+        //贴图是按层预先压暗的，光再强也只是少叠一层黑
+        //所以要真变亮，得挑更靠前那层的图来画
+        int imgLayer = layer;
+        int bright = Math.min(1, map.getLight(x, y) / 8);
+
+        for (int i = 0; i < bright && imgLayer > 0; i++) {
+            imgLayer--;
+        }
+
         BufferedImage[] imgs = Textures.BLOCK_IMAGES.get(blockType);
-        if (imgs != null && imgs[layer] != null) {
+        if (imgs != null && imgs[imgLayer] != null) {
             //叶子每格换个朝向，不然整片一模一样
             if (blockType == GameMap.LEAVES) {
-                Textures.drawLeafTile(g, imgs[layer], screenX, screenY, blockSize, x, y);
+                Textures.drawLeafTile(g, imgs[imgLayer], screenX, screenY, blockSize, x, y);
+            } else if (imgs[imgLayer].getWidth() == blockSize) {
+                //贴图已经缩到格子大小，直接 1:1 贴，省掉每帧缩放
+                g.drawImage(imgs[imgLayer], screenX, screenY, null);
             } else {
-                g.drawImage(imgs[layer], screenX, screenY, blockSize, blockSize, null);
+                g.drawImage(imgs[imgLayer], screenX, screenY, blockSize, blockSize, null);
             }
         } else {
             //没有贴图就退回纯色块
@@ -136,24 +186,73 @@ public final class BlockRenderer {
             }
         }
 
-        //越往下越暗，不透明才有这一层，叶子留空免得镂空发黑
-        int shade = depthShade(x, y);
+        //深度压暗打底，没光的地方再压一层，背景层比前景更吃光
+        int shade = shadeFirst;
         if (shade > 0 && !isSeeThrough(blockType)) {
-            g.setColor(new Color(0, 0, 0, shade));
+            g.setColor(shadeColor(shade));
             g.fillRect(screenX, screenY, blockSize, blockSize);
         }
 
-        setLineColor(g, layer);
-        g.drawRect(screenX, screenY, blockSize, blockSize);
+        //只有最前面那层画边框，后面的层画了也被挡住，白花时间
+        if (!frontLayer) return;
+
+        //中键关掉高亮时，所有层都画最浅的那一道
+        if (hideHighlight) {
+            g.setColor(COLOR_LINE_TRANS);
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+        } else if (layer == currentLayer) {
+            g.setColor(new Color(255, 255, 255, 120));
+            g.drawRect(screenX + 1, screenY + 1, blockSize - 2, blockSize - 2);
+        } else {
+            setLineColor(g, layer);
+            g.drawRect(screenX, screenY, blockSize, blockSize);
+        }
     }
 
-    //离地表每深一格多压一点，最多压到 110
+    //每层的压暗系数：越靠后的层，深度压得更狠、也更依赖光照
+    private static final int[] DEPTH_MUL = {6, 4, 3, 2};
+    private static final int[] LIGHT_MUL = {3, 9, 12, 15};
+
+    //背景层打底的压暗，光照也压不回去，景深就靠它
+    private static final int[] BASE = {0, 48, 64, 82};
+
+    //光照每多一点，能抵消多少深度压暗
+    private static final int[] BOOST = {8, 9, 10, 11};
+
+    //压暗用的黑色按透明度缓存一份，省得每块都 new
+    private static final Color[] SHADE_COLORS = new Color[256];
+
+    static {
+        for (int i = 0; i < SHADE_COLORS.length; i++) {
+            SHADE_COLORS[i] = new Color(0, 0, 0, i);
+        }
+    }
+
+    private static Color shadeColor(int alpha) {
+        if (alpha < 0) alpha = 0;
+        if (alpha > 255) alpha = 255;
+
+        return SHADE_COLORS[alpha];
+    }
+
+    //这一格该压多暗：前景主要看深度，背景主要看有没有光
+    private int shadeAt(int gridX, int gridY, int layer) {
+        int depth = gridY - map.getSurfaceHeight(gridX);
+        if (depth < 0) depth = 0;
+
+        int light = map.getLight(gridX, gridY);
+
+        //光越足，深度那层压暗被抹得越干净：满光直接抹平，没光就原样
+        int depthShade = depth * DEPTH_MUL[layer] * (15 - light) / 15;
+
+        return Math.min(225, BASE[layer] + depthShade);
+    }
+
     private int depthShade(int gridX, int gridY) {
         int depth = gridY - map.getSurfaceHeight(gridX);
         if (depth <= 0) return 0;
 
-        int shade = depth * 7;
-        return Math.min(shade, 110);
+        return depth * 9;
     }
 
     private void setLineColor(Graphics g, int layer) {

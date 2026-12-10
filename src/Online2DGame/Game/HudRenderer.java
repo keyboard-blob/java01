@@ -42,16 +42,22 @@ public final class HudRenderer {
     public static void draw(Graphics g, int width, int height,
             int hp, int maxHp, int hg, int maxHg, int am, int maxAm,
             double saturation, int hurtFlash, int foodFlash,
-            ItemStack[] hotbar, int selectedSlot) {
-        //血量在左上，饥饿在下面，护甲穿上才显示
+            ItemStack[] hotbar, int selectedSlot,
+            boolean showAir, int air, int airBurstIndex) {
+        //最上面一行留给气泡，水下才出来
+        if (showAir) {
+            drawAirRow(g, 20, 8, air, airBurstIndex);
+        }
+
+        //血量在下面一行，饥饿再下面，护甲穿上才显示
         boolean flash = hurtFlash > 0 && (hurtFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 20, maxHp, hp, Textures.heartEmptyIcon, Textures.heartIcon, flash ? Textures.heartFlashIcon : null);
+        drawIconRow(g, 20, 28, maxHp, hp, Textures.heartEmptyIcon, Textures.heartIcon, flash ? Textures.heartFlashIcon : null);
         boolean foodBlink = foodFlash > 0 && (foodFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 40, maxHg, hg, Textures.foodEmptyIcon, Textures.foodIcon, foodBlink ? Textures.foodFlashIcon : null);
-        drawSaturation(g, 20, 40, maxHg, saturation);
+        drawIconRow(g, 20, 48, maxHg, hg, Textures.foodEmptyIcon, Textures.foodIcon, foodBlink ? Textures.foodFlashIcon : null);
+        drawSaturation(g, 20, 48, maxHg, saturation);
 
         if (am > 0) {
-            drawIconRow(g, 20, 60, maxAm, am, Textures.armorEmptyIcon, Textures.armorIcon);
+            drawIconRow(g, 20, 68, maxAm, am, Textures.armorEmptyIcon, Textures.armorIcon);
         }
 
         int x;
@@ -90,6 +96,26 @@ public final class HudRenderer {
             drawItemIcon(g, stack, drawX, drawY, drawSize);
         }
 
+    }
+
+    //氧气：一整排气泡，破掉的那颗闪一下碎裂图
+    public static void drawAirRow(Graphics g, int startX, int startY, int air, int burstIndex) {
+        int size = 16;
+        int gap = 4;
+
+        for (int i = 0; i < 20; i++) {
+            int x = startX + i * (size + gap);
+
+            //破掉的那颗先画碎裂
+            if (i == burstIndex && Textures.airBurstIcon != null) {
+                g.drawImage(Textures.airBurstIcon, x, startY, size, size, null);
+                continue;
+            }
+
+            if (i < air && Textures.airIcon != null) {
+                g.drawImage(Textures.airIcon, x, startY, size, size, null);
+            }
+        }
     }
 
     //饱和度贴着鸡腿的轮廓描边，满一整格用厚的，只剩零头用薄的

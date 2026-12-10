@@ -33,6 +33,14 @@ public final class Textures {
     public static BufferedImage armorIcon;
     public static BufferedImage armorEmptyIcon;
 
+    //挖掘裂纹，十张一档一档加重
+    public static final BufferedImage[] breakStages = new BufferedImage[10];
+
+    //氧气气泡，满的和破掉的
+    public static BufferedImage airIcon;
+    public static BufferedImage airBurstIcon;
+    public static BufferedImage airEmptyIcon;
+
     //鸡腿外面套一圈金边，满格用厚的，零头用薄的
     public static BufferedImage foodRingThick;
     public static BufferedImage foodRingThin;
@@ -70,6 +78,8 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.SNOW, layerImages(loadImage("res/blocks/snow.png")));
         BLOCK_IMAGES.put(GameMap.LAVA, layerImages(loadImage("res/blocks/lava_still.png")));
 
+        BLOCK_IMAGES.put(GameMap.TORCH, layerImages(loadImage("res/blocks/torch.png")));
+
         BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
 
@@ -92,6 +102,24 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.RAW_GOLD, loadImage("res/items/raw_gold.png"));
         ITEM_IMAGES.put(GameMap.GOLD_INGOT, loadImage("res/items/gold_ingot.png"));
         ITEM_IMAGES.put(GameMap.DIAMOND, loadImage("res/items/diamond.png"));
+        ITEM_IMAGES.put(GameMap.CHARCOAL, loadImage("res/items/charcoal.png"));
+        ITEM_IMAGES.put(GameMap.COPPER_INGOT, loadImage("res/items/copper_ingot.png"));
+        ITEM_IMAGES.put(GameMap.copper_pickaxe, loadImage("res/items/copper_pickaxe.png"));
+        ITEM_IMAGES.put(GameMap.copper_axe, loadImage("res/items/copper_axe.png"));
+        ITEM_IMAGES.put(GameMap.copper_shovel, loadImage("res/items/copper_shovel.png"));
+        ITEM_IMAGES.put(GameMap.copper_sword, loadImage("res/items/copper_sword.png"));
+        ITEM_IMAGES.put(GameMap.iron_pickaxe, loadImage("res/items/iron_pickaxe.png"));
+        ITEM_IMAGES.put(GameMap.iron_axe, loadImage("res/items/iron_axe.png"));
+        ITEM_IMAGES.put(GameMap.iron_shovel, loadImage("res/items/iron_shovel.png"));
+        ITEM_IMAGES.put(GameMap.iron_sword, loadImage("res/items/iron_sword.png"));
+        ITEM_IMAGES.put(GameMap.gold_pickaxe, loadImage("res/items/gold_pickaxe.png"));
+        ITEM_IMAGES.put(GameMap.gold_axe, loadImage("res/items/gold_axe.png"));
+        ITEM_IMAGES.put(GameMap.gold_shovel, loadImage("res/items/gold_shovel.png"));
+        ITEM_IMAGES.put(GameMap.gold_sword, loadImage("res/items/gold_sword.png"));
+        ITEM_IMAGES.put(GameMap.diamond_pickaxe, loadImage("res/items/diamond_pickaxe.png"));
+        ITEM_IMAGES.put(GameMap.diamond_axe, loadImage("res/items/diamond_axe.png"));
+        ITEM_IMAGES.put(GameMap.diamond_shovel, loadImage("res/items/diamond_shovel.png"));
+        ITEM_IMAGES.put(GameMap.diamond_sword, loadImage("res/items/diamond_sword.png"));
 
         heartIcon = loadImage("res/hud/heart_full.png");
         heartEmptyIcon = loadImage("res/hud/heart_container.png");
@@ -104,6 +132,72 @@ public final class Textures {
         foodEmptyIcon = loadImage("res/hud/food_empty.png");
         armorIcon = loadImage("res/hud/armor_full.png");
         armorEmptyIcon = loadImage("res/hud/armor_empty.png");
+
+        for (int i = 0; i < breakStages.length; i++) {
+            breakStages[i] = loadImage("res/blocks/destroy_stage_" + i + ".png");
+        }
+
+        airIcon = loadImage("res/hud/air.png");
+        airBurstIcon = loadImage("res/hud/air_bursting.png");
+        airEmptyIcon = loadImage("res/hud/air_empty.png");
+    }
+
+    //把所有方块贴图先缩放到格子大小，画的时候就是 1:1，省掉每帧的缩放
+    public static void scaleBlockImages(int size) {
+        if (size <= 0) return;
+
+        for (java.util.Map.Entry<Integer, BufferedImage[]> entry : BLOCK_IMAGES.entrySet()) {
+            BufferedImage[] arr = entry.getValue();
+            if (arr == null) continue;
+
+            for (int i = 0; i < arr.length; i++) {
+                if (arr[i] == null) continue;
+                if (arr[i].getWidth() == size && arr[i].getHeight() == size) continue;
+
+                arr[i] = scale(arr[i], size);
+            }
+        }
+
+        //裂纹图也要缩放，画的时候才是 1:1
+        for (int i = 0; i < breakStages.length; i++) {
+            if (breakStages[i] != null) breakStages[i] = scale(breakStages[i], size);
+        }
+
+        //水面是按等级裁高度的，这里保住原图，不参与缩放
+        BufferedImage[] water = BLOCK_IMAGES.get(GameMap.WATER);
+        if (water != null) {
+            BLOCK_IMAGES.put(GameMap.WATER, water);
+        }
+    }
+
+    //按目标边长等比缩放一张图
+    private static BufferedImage scale(BufferedImage src, int size) {
+        BufferedImage out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+
+        java.awt.Graphics2D g2 = out.createGraphics();
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g2.drawImage(src, 0, 0, size, size, null);
+        g2.dispose();
+
+        return opaque(out);
+    }
+
+    //全不透明的图转成 RGB，画的时候不用逐像素混合，快一大截
+    private static BufferedImage opaque(BufferedImage src) {
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                if ((src.getRGB(x, y) >>> 24) != 0xff) return src;
+            }
+        }
+
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+
+        java.awt.Graphics2D g2 = out.createGraphics();
+        g2.drawImage(src, 0, 0, null);
+        g2.dispose();
+
+        return out;
     }
 
     public static BufferedImage loadImage(String path) {
