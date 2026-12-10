@@ -1,4 +1,4 @@
-package OnlineGame;
+package Online2DGame.Game;
 
 import java.util.Random;
 
@@ -9,6 +9,9 @@ public class GameMap {
     private int[][][] map;
     //每一列的地表高度，画图时按深度压暗要用
     private int[] surfaceHig;
+
+    //每一列深层板岩从第几行开始，交界线是歪的
+    private int[] deepslateTop;
 
     //水的等级：0 是源，1~7 越来越浅，8 是正在下落
     private int[][][] waterLevel;
@@ -30,9 +33,21 @@ public class GameMap {
     public static final int LAVA = 9;
     public static final int SAND = 10;
     public static final int SNOW = 11;
+    public static final int COAL_ORE = 12;
+    public static final int COPPER_ORE = 13;
+    public static final int IRON_ORE = 14;
+    public static final int GOLD_ORE = 15;
+    public static final int DIAMOND_ORE = 16;
+    public static final int FURNACE = 17;
+    public static final int DEEPSLATE = 18;
+    public static final int DEEPSLATE_COAL_ORE = 19;
+    public static final int DEEPSLATE_COPPER_ORE = 20;
+    public static final int DEEPSLATE_IRON_ORE = 21;
+    public static final int DEEPSLATE_GOLD_ORE = 22;
+    public static final int DEEPSLATE_DIAMOND_ORE = 23;
 
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = SNOW;
+    public static final int LAST_BLOCK = DEEPSLATE_DIAMOND_ORE;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -45,6 +60,13 @@ public class GameMap {
     public static final int stone_shovel = 107;
     public static final int stone_sword = 108;
     public static final int APPLE = 109;
+    public static final int COAL = 110;
+    public static final int RAW_COPPER = 111;
+    public static final int RAW_IRON = 112;
+    public static final int IRON_INGOT = 113;
+    public static final int RAW_GOLD = 114;
+    public static final int GOLD_INGOT = 115;
+    public static final int DIAMOND = 116;
 
     //水的等级，越靠近源越小
     public int getWaterLevel(int x, int y, int z) {
@@ -57,16 +79,20 @@ public class GameMap {
         waterLevel[x][y][z] = level;
     }
 
-    //每调一次就把流动水重算一遍：先清干净，再从源方块重新灌
     //每个 tick 让水往前走一步：先下落，落到底再往两边铺，越铺越浅
-    //照原版的规矩走一步：源往下供、往两边铺；流水没有更足的支撑就逐级变浅
-    public void tickWater() {
+    //只算玩家周围这一圈，走远了就冻住，回来接着流
+    public void tickWater(int centerX, int centerY, int radius) {
         int height = map[0].length;
+
+        int fromX = Math.max(0, centerX - radius);
+        int toX = Math.min(map.length - 1, centerX + radius);
+        int fromY = Math.max(0, centerY - radius);
+        int toY = Math.min(height - 1, centerY + radius);
 
         //这一轮只处理已有的水，新流出来的下轮再说，才看得出流动
         waterQueue.clear();
-        for (int x = 0; x < map.length; x++) {
-            for (int y = 0; y < height; y++) {
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = fromY; y <= toY; y++) {
                 if (map[x][y][0] == WATER) {
                     waterQueue.add(new int[]{x, y});
                 }
@@ -150,6 +176,50 @@ public class GameMap {
             spreadWater(x, y, level + 1);
         }
 
+    }
+
+    //随机刻：在玩家周围抽查若干格，草的蔓延和枯萎都在这里
+    //允许抽到同一格，等于少一次机会，原版也是这样
+    public void randomTick(int centerX, int centerY, int radius, int count, java.util.Random rand) {
+        int height = map[0].length;
+
+        for (int i = 0; i < count; i++) {
+            int x = centerX + rand.nextInt(radius * 2 + 1) - radius;
+            int y = centerY + rand.nextInt(radius * 2 + 1) - radius;
+
+            if (x < 0 || x >= map.length || y < 0 || y >= height) continue;
+
+            int here = map[x][y][0];
+            boolean openAbove = y > 0 && map[x][y - 1][0] == AIR;
+
+            //泥土旁边有草、上面又是空的，就有机会长草
+            if (here == DIRT && openAbove && grassNear(x, y)) {
+                if (rand.nextDouble() < 0.35) {
+                    map[x][y][0] = GRASS_BLOCK;
+                }
+            }
+
+            //草被方块压住就枯回泥土
+            if (here == GRASS_BLOCK && y > 0 && map[x][y - 1][0] != AIR) {
+                map[x][y][0] = DIRT;
+            }
+        }
+    }
+
+    //周围一圈有没有草方块
+    private boolean grassNear(int x, int y) {
+        int height = map[0].length;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                int nx = x + dx;
+                int ny = y + dy;
+
+                if (nx < 0 || nx >= map.length || ny < 0 || ny >= height) continue;
+                if (map[nx][ny][0] == GRASS_BLOCK) return true;
+            }
+        }
+        return false;
     }
 
     //放一格水
@@ -255,6 +325,23 @@ public class GameMap {
             }
         }
 
+        //地形铺完，先把深层板岩铺上，交界线随机游走，不会一马平川
+        layDeepslate(new Random());
+
+        //再挖矿洞：越深越容易撞上，深的过头又慢慢变少
+        Random caveRand = new Random();
+
+        for (int x = 6; x < mapWidth - 6; x += 2) {
+            int depth = 10 + caveRand.nextInt(50);
+
+            if (caveRand.nextDouble() >= caveChance(depth)) continue;
+
+            carveCave(x, surfaceHig[x] + depth, caveRand);
+        }
+
+        //洞里挖完了，往石头里撒矿
+        generateOres(new Random());
+
         //再在地形上挖湖：每格小概率起一个，宽度和深度都随机
         Random lakeRand = new Random();
         for (int x = 12; x < mapWidth - 12; x++) {
@@ -326,9 +413,217 @@ public class GameMap {
         }
     }
 
-    //在地形上挖一个湖：湖面平，岸边做成缓坡，每列最多差一格，走得上走得过
+    //把深处的石头换成深层板岩，交界线跟着随机游走，有点起伏
+    private void layDeepslate(Random rand) {
+        int height = map[0].length;
+
+        deepslateTop = new int[map.length];
+
+        double current = height / 2.0;
+
+        for (int x = 0; x < map.length; x++) {
+            current += rand.nextInt(3) - 1;
+
+            //夹住：太浅不像深层，太深就没了
+            double min = surfaceHig[x] + 18;
+            double max = height - 8;
+
+            if (current < min) current = min;
+            if (current > max) current = max;
+
+            int top = (int) current;
+            deepslateTop[x] = top;
+
+            //四个层一起换，不然背景还是石头色，看着对不上
+            for (int y = top; y < height; y++) {
+                for (int layer = 0; layer < LAYER_COUNT; layer++) {
+                    if (map[x][y][layer] == STONE) {
+                        map[x][y][layer] = DEEPSLATE;
+                    }
+                }
+            }
+        }
+    }
+
+    //某一行是不是在深层板岩里
+    private boolean isDeep(int x, int y) {
+        return deepslateTop != null && x >= 0 && x < map.length && y >= deepslateTop[x];
+    }
+
+    //按深度往石头里撒矿脉：先挑种子点，再在周围长一小团
+    private void generateOres(Random rand) {
+        int height = map[0].length;
+
+        for (int x = 0; x < map.length; x++) {
+            int surface = surfaceHig[x];
+
+            for (int y = surface + 3; y < height; y++) {
+                int depth = y - surface;
+
+                //三层都撒，越靠后的层越少
+                for (int layer = 0; layer < 3; layer++) {
+                    int here = map[x][y][layer];
+                    if (here != STONE && here != DEEPSLATE) continue;
+
+                    double roll = rand.nextDouble();
+
+                    //矿洞附近更容易出矿
+                    if (nearCave(x, y)) roll *= 0.6;
+
+                    int ore = oreAt(depth, roll, isDeep(x, y));
+                    if (ore == 0) continue;
+
+                    //背景层的矿更稀疏：第二层四成，第三层两成
+                    double layerScale = layer == 0 ? 1.0 : (layer == 1 ? 0.4 : 0.2);
+                    if (layer > 0 && rand.nextDouble() > layerScale) continue;
+
+                    growVein(x, y, ore, rand, layer);
+                }
+            }
+        }
+    }
+
+    //按深度选矿种，deep 表示已经在深层板岩里
+    private int oreAt(int depth, double roll, boolean deep) {
+        if (deep) {
+            //深层：钻石和金多一些，煤几乎没了
+            if (depth > 48 && roll < 0.000875) return DEEPSLATE_DIAMOND_ORE;
+            if (roll < 0.0060) return DEEPSLATE_GOLD_ORE;
+            if (roll < 0.0140) return DEEPSLATE_IRON_ORE;
+            if (roll < 0.0240) return DEEPSLATE_COPPER_ORE;
+
+            //深层煤跟钻石一样难碰，原版就是这样
+            if (roll < 0.024875) return DEEPSLATE_COAL_ORE;
+
+            return 0;
+        }
+
+        //浅层：煤多，钻石几乎没有，金子也少
+        if (depth > 5 && roll < 0.018) return COAL_ORE;
+        if (depth > 10 && roll < 0.029) return COPPER_ORE;
+        if (depth > 18 && roll < 0.037) return IRON_ORE;
+        if (depth > 28 && roll < 0.040) return GOLD_ORE;
+        if (depth > 48 && roll < 0.040175) return DIAMOND_ORE;
+
+        return 0;
+    }
+
+    //这一格两格内有没有被挖空的洞
+    private boolean nearCave(int x, int y) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                int nx = x + dx;
+                int ny = y + dy;
+
+                if (nx < 0 || nx >= map.length || ny < 0 || ny >= map[0].length) continue;
+                if (map[nx][ny][0] == AIR) return true;
+            }
+        }
+        return false;
+    }
+
+    //从种子往里长一小团矿，只替换同一层的石头和板岩
+    private void growVein(int x, int y, int ore, Random rand, int layer) {
+        int size = 3 + rand.nextInt(6);
+
+        int cx = x;
+        int cy = y;
+
+        for (int i = 0; i < size; i++) {
+            if (cx >= 0 && cx < map.length && cy >= 0 && cy < map[0].length) {
+                int here = map[cx][cy][layer];
+
+                if (here == STONE || here == DEEPSLATE) {
+                    map[cx][cy][layer] = deepOre(ore, isDeep(cx, cy));
+                }
+            }
+
+            cx += rand.nextInt(3) - 1;
+            cy += rand.nextInt(3) - 1;
+        }
+    }
+
+    //同一种矿在深层和浅层用不同的方块
+    private int deepOre(int ore, boolean deep) {
+        if (!deep) return ore;
+
+        if (ore == COAL_ORE) return DEEPSLATE_COAL_ORE;
+        if (ore == COPPER_ORE) return DEEPSLATE_COPPER_ORE;
+        if (ore == IRON_ORE) return DEEPSLATE_IRON_ORE;
+        if (ore == GOLD_ORE) return DEEPSLATE_GOLD_ORE;
+        if (ore == DIAMOND_ORE) return DEEPSLATE_DIAMOND_ORE;
+
+        return ore;
+    }
+
+        //越深越容易出洞，过了三十来格又开始变少，钟形曲线
+    private double caveChance(int depth) {
+        if (depth < 8) return 0;
+
+        double peak = 32;
+        double spread = 20;
+        double d = (depth - peak) / spread;
+
+        return 0.35 * Math.exp(-d * d);
+    }
+
+    //从一点开始挖一条洞：够长、够高，偶尔把背景层也挖穿，做出纵深
+    private void carveCave(int startX, int startY, Random rand) {
+        int mapH = map[0].length;
+
+        int x = startX;
+        int y = startY;
+
+        int length = 18 + rand.nextInt(26);        //洞长 18~43 格
+        int dy = rand.nextBoolean() ? 1 : -1;
+        int belly = 2 + rand.nextInt(2);           //洞高 2~3 格
+
+        for (int i = 0; i < length; i++) {
+            if (x < 0 || x >= map.length) break;
+
+            for (int oy = 0; oy < belly; oy++) {
+                digCave(x, y + oy, rand);
+
+                //偶尔再往右扩一格，洞不会是一条细缝
+                if (rand.nextDouble() < 0.3) {
+                    digCave(x + 1, y + oy, rand);
+                }
+            }
+
+            x++;
+
+            if (rand.nextDouble() < 0.5) y += dy;
+            if (rand.nextDouble() < 0.2) y += dy;
+
+            //快到地表就往回走，别顶穿地面
+            int cx = Math.min(Math.max(x, 0), map.length - 1);
+            if (y <= surfaceHig[cx] + 2) dy = 1;
+
+            //快挖到地图底也往回走
+            if (y + belly >= mapH) dy = -1;
+        }
+    }
+
+    //挖一格洞：不碰地表、不碰水，一部分连背景层一起挖掉
+    private void digCave(int x, int y, Random rand) {
+        if (x < 0 || x >= map.length || y < 0 || y >= map[0].length) return;
+        if (y <= surfaceHig[x] + 1) return;
+        if (map[x][y][0] == WATER) return;
+
+        map[x][y][0] = AIR;
+
+        if (rand.nextDouble() < 0.35 && map[x][y][1] != WATER) {
+            map[x][y][1] = AIR;
+        }
+    }
+
+        //在地形上挖一个湖：湖面平，岸边做成缓坡，每列最多差一格，走得上走得过
     private void generateLake(int centerX, int half, int maxDepth) {
         int[] original = surfaceHig.clone();
+
+        //宽度超过 16 格算大湖，湖底和岸边换成沙子
+        boolean sandy = half * 2 + 1 > 16;
+        int bedBlock = sandy ? SAND : DIRT;
 
         //水面取这片里最深的那一列：岸只会比水面高，绝不会低，水就漏不出去
         int surfaceY = original[centerX];
@@ -378,7 +673,7 @@ public class GameMap {
 
             for (int y = surfaceY; y < bottom && y < map[0].length; y++) {
                 map[x][y][0] = WATER;
-                map[x][y][1] = DIRT;
+                map[x][y][1] = sandy ? SAND : DIRT;   //背景那层跟沙滩一样
                 map[x][y][2] = DIRT;
                 map[x][y][3] = AIR;
 
@@ -394,11 +689,53 @@ public class GameMap {
                 map[x][y][2] = DIRT;
             }
 
+            //大湖：水底那层泥土换成沙子，碰到石头就停
+            if (sandy) {
+                for (int y = bottom; y < map[0].length; y++) {
+                    if (map[x][y][0] == STONE) break;
+                    if (map[x][y][0] != DIRT) break;
+
+                    map[x][y][0] = SAND;
+                }
+            }
+
             surfaceHig[x] = surfaceY;
         }
 
         //4. 整片修草：露天的土变草，埋在下面的一律是土
         fixGrass(centerX - half - margin - 1, centerX + half + margin + 1);
+
+        //5. 大湖的岸边铺沙：靠水的两格铺两层，到草地交界处收成一层
+        if (sandy) {
+            for (int dx = -half - 3; dx <= half + 3; dx++) {
+                int x = centerX + dx;
+                if (x < 0 || x >= map.length) continue;
+
+                int away = Math.abs(dx) - half;
+                if (away <= 0) continue;
+
+                int top = topSolidY(x);
+                if (top < 0) continue;
+
+                //离水两格以内铺两层，再往外只有一层，和草地接得自然
+                int layers = (away <= 2) ? 2 : 1;
+
+                for (int i = 0; i < layers; i++) {
+                    int y = top + i;
+                    if (y >= map[0].length) break;
+
+                    int block = map[x][y][0];
+                    if (block != GRASS_BLOCK && block != DIRT) break;
+
+                    map[x][y][0] = SAND;
+
+                    //背景层跟着铺一层沙，再往后那层还是泥土
+                    if (map[x][y][1] == DIRT) {
+                        map[x][y][1] = SAND;
+                    }
+                }
+            }
+        }
     }
 
     //把一列的地表改到 target：往上就填土，往下就挖空，只动表层
@@ -432,6 +769,14 @@ public class GameMap {
         map[x][target][3] = AIR;
 
         surfaceHig[x] = target;
+    }
+
+    //这一列最上面那格实心方块是第几行，没有就返回 -1
+    private int topSolidY(int x) {
+        for (int y = 0; y < map[0].length; y++) {
+            if (map[x][y][0] != AIR) return y;
+        }
+        return -1;
     }
 
     //露天的土铺成草，埋在下面的草一律变土

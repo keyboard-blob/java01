@@ -1,4 +1,4 @@
-package OnlineGame;
+package Online2DGame.Game;
 
 import javax.swing.*;
 import java.awt.*;
@@ -70,6 +70,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //水流动的节流计数
     private int waterTick = 0;
+    private int grassTick = 0;
+
+    //世界更新用的随机数，别每次都 new
+    private final java.util.Random random = new java.util.Random();
+
+    //水只算玩家周围这么远
+    private static final int WATER_RADIUS = 56;
+
+    //草的随机刻：范围放大到 40，抽样数按面积同比例放大，密度不变
+    private static final int GRASS_RADIUS = 40;
+    private static final int GRASS_SAMPLES = 48;
 
     //回血计时，秒
     private double regenTimer = 0;
@@ -210,8 +221,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseWheelListener(this);
 
         hotbar[0] = new ItemStack(GameMap.CRAFTING_TABLE, 64);
-
         hotbar[1] = new ItemStack(GameMap.WATER, 64);
+        hotbar[2] = new ItemStack(GameMap.stone_shovel, 1);
+        hotbar[3] = new ItemStack(GameMap.stone_pickaxe, 1);
+
         new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -432,6 +445,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         BLOCK_IMAGES.put(GameMap.WOOD, layerImages(loadImage("res/blocks/oak_log.png")));
         BLOCK_IMAGES.put(GameMap.LEAVES, layerImages(tint(loadImage("res/blocks/oak_leaves.png"), new Color(70, 130, 60))));
         BLOCK_IMAGES.put(GameMap.PLANKS, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
+        //矿石和石头一样，第一层就压暗，看着像埋在石头里
+        //煤炭矿的黑点太密，整张图比石头暗一截，提亮一点补回来
+        BLOCK_IMAGES.put(GameMap.COAL_ORE, layerImages(brighten(loadImage("res/blocks/coal_ore.png"), 1.5), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.COPPER_ORE, layerImages(brighten(loadImage("res/blocks/copper_ore.png"), 1.5), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.IRON_ORE, layerImages(brighten(loadImage("res/blocks/iron_ore.png"), 1.5), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.GOLD_ORE, layerImages(brighten(loadImage("res/blocks/gold_ore.png"), 1.5), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DIAMOND_ORE, layerImages(brighten(loadImage("res/blocks/diamond_ore.png"), 1.5), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.FURNACE, layerImages(loadImage("res/blocks/furnace_front.png")));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE, layerImages(loadImage("res/blocks/deepslate.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_COAL_ORE, layerImages(loadImage("res/blocks/deepslate_coal_ore.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_COPPER_ORE, layerImages(loadImage("res/blocks/deepslate_copper_ore.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_IRON_ORE, layerImages(loadImage("res/blocks/deepslate_iron_ore.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_GOLD_ORE, layerImages(loadImage("res/blocks/deepslate_gold_ore.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_DIAMOND_ORE, layerImages(loadImage("res/blocks/deepslate_diamond_ore.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.SNOW, layerImages(loadImage("res/blocks/snow.png")));
+        BLOCK_IMAGES.put(GameMap.LAVA, layerImages(loadImage("res/blocks/lava_still.png")));
+
         BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
 
@@ -447,6 +478,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         ITEM_IMAGES.put(GameMap.stone_shovel, loadImage("res/items/stone_shovel.png"));
         ITEM_IMAGES.put(GameMap.stone_sword, loadImage("res/items/stone_sword.png"));
         ITEM_IMAGES.put(GameMap.APPLE, loadImage("res/items/apple.png"));
+        ITEM_IMAGES.put(GameMap.COAL, loadImage("res/items/coal.png"));
+        ITEM_IMAGES.put(GameMap.RAW_COPPER, loadImage("res/items/raw_copper.png"));
+        ITEM_IMAGES.put(GameMap.RAW_IRON, loadImage("res/items/raw_iron.png"));
+        ITEM_IMAGES.put(GameMap.IRON_INGOT, loadImage("res/items/iron_ingot.png"));
+        ITEM_IMAGES.put(GameMap.RAW_GOLD, loadImage("res/items/raw_gold.png"));
+        ITEM_IMAGES.put(GameMap.GOLD_INGOT, loadImage("res/items/gold_ingot.png"));
+        ITEM_IMAGES.put(GameMap.DIAMOND, loadImage("res/items/diamond.png"));
 
         heartIcon = loadImage("res/hud/heart_full.png");
         heartEmptyIcon = loadImage("res/hud/heart_container.png");
@@ -851,6 +889,28 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return out;
     }
 
+    //整张图提亮一点，不透明的像素才动，透明的地方保持原样
+    private static BufferedImage brighten(BufferedImage src, double factor) {
+        if (src == null) return null;
+
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                int argb = src.getRGB(x, y);
+                int a = (argb >>> 24) & 0xff;
+                if (a == 0) continue;
+
+                int r = Math.min(255, (int) (((argb >> 16) & 0xff) * factor));
+                int g = Math.min(255, (int) (((argb >> 8) & 0xff) * factor));
+                int b = Math.min(255, (int) ((argb & 0xff) * factor));
+
+                out.setRGB(x, y, (a << 24) | (r << 16) | (g << 8) | b);
+            }
+        }
+        return out;
+    }
+
     //整张图的透明度压一档，水才透得出背后的东西
     private static BufferedImage translucent(BufferedImage src, float alpha) {
         if (src == null) return null;
@@ -1179,7 +1239,28 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         else if (mouseCurrentBlockType == GameMap.LEAVES) return MIN_MAX_BREAK_PROGRESS;
         else if (mouseCurrentBlockType == GameMap.PLANKS) return MED_MAX_BREAK_PROGRESS;
         else if (mouseCurrentBlockType == GameMap.CRAFTING_TABLE) return MED_MAX_BREAK_PROGRESS;
-        else if (mouseCurrentBlockType == GameMap.WATER) return MIN_MAX_BREAK_PROGRESS;
+
+        //矿石和石头一个硬度，熔炉按木头算
+        else if (mouseCurrentBlockType == GameMap.COAL_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.COPPER_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.IRON_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.GOLD_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DIAMOND_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.FURNACE) return MED_MAX_BREAK_PROGRESS;
+
+        //深层板岩和它的矿，跟石头一个硬度
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE_COAL_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE_COPPER_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE_IRON_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE_GOLD_ORE) return HIG_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.DEEPSLATE_DIAMOND_ORE) return HIG_MAX_BREAK_PROGRESS;
+
+        //沙子跟泥土一样好挖，雪更脆
+        else if (mouseCurrentBlockType == GameMap.SAND) return LOW_MAX_BREAK_PROGRESS;
+        else if (mouseCurrentBlockType == GameMap.SNOW) return MIN_MAX_BREAK_PROGRESS;
+
+        //水挖不动，等以后有铁桶再说
 
         return -1;
     }
@@ -1206,11 +1287,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //斧头砍木类，镐子敲石头，铲子铲土和草
         if (isAxe && (blockType == GameMap.WOOD || blockType == GameMap.PLANKS
-                || blockType == GameMap.CRAFTING_TABLE)) return speed;
+                || blockType == GameMap.CRAFTING_TABLE || blockType == GameMap.FURNACE)) return speed;
 
-        if (isPickaxe && blockType == GameMap.STONE) return speed;
+        if (isPickaxe && (blockType == GameMap.STONE || blockType == GameMap.COAL_ORE
+                || blockType == GameMap.COPPER_ORE || blockType == GameMap.IRON_ORE
+                || blockType == GameMap.GOLD_ORE || blockType == GameMap.DIAMOND_ORE
+                || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE
+                || blockType == GameMap.DEEPSLATE_COPPER_ORE || blockType == GameMap.DEEPSLATE_IRON_ORE
+                || blockType == GameMap.DEEPSLATE_GOLD_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE)) return speed;
 
-        if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK)) return speed;
+        if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK
+                || blockType == GameMap.SAND || blockType == GameMap.SNOW)) return speed;
 
         return 1;
     }
@@ -1290,6 +1377,53 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (hand.count <= 0) hotbar[selectedSlot] = null;
     }
 
+    //挖下来会掉什么，-1 表示什么都不掉
+    private int dropOf(int blockType) {
+        if (blockType == GameMap.COAL_ORE || blockType == GameMap.DEEPSLATE_COAL_ORE) return GameMap.COAL;
+        if (blockType == GameMap.COPPER_ORE || blockType == GameMap.DEEPSLATE_COPPER_ORE) return GameMap.RAW_COPPER;
+        if (blockType == GameMap.IRON_ORE || blockType == GameMap.DEEPSLATE_IRON_ORE) return GameMap.RAW_IRON;
+        if (blockType == GameMap.GOLD_ORE || blockType == GameMap.DEEPSLATE_GOLD_ORE) return GameMap.RAW_GOLD;
+        if (blockType == GameMap.DIAMOND_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE) return GameMap.DIAMOND;
+
+        //草方块挖了给泥土，跟原版一样
+        if (blockType == GameMap.GRASS_BLOCK) return GameMap.DIRT;
+
+        //树叶挖了不给，石头和别的方块掉自己
+        if (blockType == GameMap.LEAVES) return -1;
+
+        return blockType;
+    }
+
+    //这种方块要几级镐才挖得下东西，0 表示空手也行
+    private int requiredPickaxe(int blockType) {
+        if (blockType == GameMap.STONE || blockType == GameMap.COAL_ORE || blockType == GameMap.FURNACE
+                || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE) return 1;
+
+        if (blockType == GameMap.COPPER_ORE || blockType == GameMap.IRON_ORE
+                || blockType == GameMap.DEEPSLATE_COPPER_ORE || blockType == GameMap.DEEPSLATE_IRON_ORE) return 2;
+
+        if (blockType == GameMap.GOLD_ORE || blockType == GameMap.DIAMOND_ORE
+                || blockType == GameMap.DEEPSLATE_GOLD_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE) return 3;
+
+        return 0;
+    }
+
+    //手上的镐是几级，空手或别的工具算 0
+    private int pickaxeTier() {
+        ItemStack hand = hotbar[selectedSlot];
+        if (hand == null) return 0;
+
+        if (hand.type == GameMap.wooden_pickaxe) return 1;
+        if (hand.type == GameMap.stone_pickaxe) return 2;
+
+        return 0;
+    }
+
+    //这一块能不能挖下东西
+    private boolean canHarvest(int blockType) {
+        return pickaxeTier() >= requiredPickaxe(blockType);
+    }
+
     //用掉一次工具耐久，坏了就从快捷栏消失
     private void useToolOnce() {
         ItemStack hand = hotbar[selectedSlot];
@@ -1341,7 +1475,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 gameMap.setBlock(currentGridX, currentGridY, currentLayer, GameMap.AIR);
 
-                addItemToInventory(brokenType);
+                //能不能挖下东西，取决于手上有没有对路的镐
+                int drop = dropOf(brokenType);
+
+                if (drop != -1 && canHarvest(brokenType)) {
+                    addItemToInventory(drop);
+                }
+
                 useToolOnce();
 
                 //树叶有 5% 概率掉苹果
@@ -1380,7 +1520,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (!isBlock(currentItem)) return;
 
-            if (gameMap.getBlock(gridX, gridY, currentLayer) == GameMap.AIR) {
+            int here = gameMap.getBlock(gridX, gridY, currentLayer);
+
+            //空气能放；水里也能放，顶掉那格水
+            if (here == GameMap.AIR || here == GameMap.WATER) {
 
                 if (currentLayer == 0) {
                     int pLeft = (int) playerX;
@@ -1555,7 +1698,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         waterTick++;
         if (waterTick >= 10) {
             waterTick = 0;
-            gameMap.tickWater();
+            gameMap.tickWater((int) playerX, (int) playerY, WATER_RADIUS);
+        }
+
+        //随机刻：在玩家周围抽查，草的蔓延和枯萎都走这里
+        grassTick++;
+        if (grassTick >= 2) {
+            grassTick = 0;
+            gameMap.randomTick((int) playerX, (int) playerY, GRASS_RADIUS, GRASS_SAMPLES, random);
         }
 
         //背包开着的时候世界照跑，只是不挖不放

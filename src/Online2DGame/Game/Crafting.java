@@ -1,4 +1,4 @@
-package OnlineGame;
+package Online2DGame.Game;
 
 //合成表，图案里 P 木板、S 木棍、L 原木、R 石头
 public class Crafting {
@@ -21,6 +21,7 @@ public class Crafting {
     private static final Recipe[] RECIPES = {
             new Recipe(new String[]{"L"}, GameMap.PLANKS, 4, true),
             new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
+            new Recipe(new String[]{"RRR", "R R", "RRR"}, GameMap.FURNACE, 1, false),
             new Recipe(new String[]{"P", "P"}, GameMap.stick, 4, false),
 
             new Recipe(new String[]{"PPP", " S ", " S "}, GameMap.wooden_pickaxe, 1, false),
@@ -74,7 +75,8 @@ public class Crafting {
         if (type == GameMap.WOOD) return 'L';
         if (type == GameMap.PLANKS) return 'P';
         if (type == GameMap.stick) return 'S';
-        if (type == GameMap.STONE) return 'R';
+        //板岩和石头在配方里当同一种材料
+        if (type == GameMap.STONE || type == GameMap.DEEPSLATE) return 'R';
         return '?';
     }
 
