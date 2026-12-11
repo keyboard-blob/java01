@@ -60,9 +60,43 @@ public class GameMap {
     public static final int DEEPSLATE_GOLD_ORE = 22;
     public static final int DEEPSLATE_DIAMOND_ORE = 23;
     public static final int TORCH = 24;
+    public static final int SAPLING_BLOCK = 25;
+    public static final int BONE_BLOCK = 26;
+    public static final int COBBLESTONE = 27;
+    public static final int OBSIDIAN = 28;
+    public static final int BIRCH_WOOD = 29;
+    public static final int BIRCH_LEAVES = 30;
+    public static final int BIRCH_PLANKS = 31;
+    public static final int BIRCH_SAPLING_BLOCK = 32;
+    public static final int FARMLAND = 33;
+    public static final int DIRT_PATH = 34;
+    public static final int FARMLAND_WET = 35;
+
+    //草丛系列，都是一碰就碎的装饰植物
+    public static final int SHORT_GRASS = 36;
+    public static final int TALL_GRASS = 37;
+    public static final int FERN = 38;
+    public static final int LARGE_FERN = 39;
+
+    //草地上自然生成的花，一口气十二种
+    public static final int DANDELION = 40;
+    public static final int POPPY = 41;
+    public static final int BLUE_ORCHID = 42;
+    public static final int ALLIUM = 43;
+    public static final int AZURE_BLUET = 44;
+    public static final int RED_TULIP = 45;
+    public static final int ORANGE_TULIP = 46;
+    public static final int WHITE_TULIP = 47;
+    public static final int PINK_TULIP = 48;
+    public static final int OXEYE_DAISY = 49;
+    public static final int CORNFLOWER = 50;
+    public static final int LILY_OF_THE_VALLEY = 51;
+
+    //小麦，生长阶段单独记
+    public static final int WHEAT = 52;
 
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = TORCH;
+    public static final int LAST_BLOCK = WHEAT;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -106,6 +140,46 @@ public class GameMap {
     public static final int diamond_shovel = 133;
     public static final int diamond_sword = 134;
 
+    public static final int SHEARS = 135;
+    public static final int BUCKET = 136;
+    public static final int SAPLING = 137;
+    public static final int BONE = 154;
+    public static final int BONE_MEAL = 155;
+    public static final int BIRCH_SAPLING = 156;
+
+    //六把锄头
+    public static final int wooden_hoe = 157;
+    public static final int stone_hoe = 158;
+    public static final int copper_hoe = 159;
+    public static final int iron_hoe = 160;
+    public static final int gold_hoe = 161;
+    public static final int diamond_hoe = 162;
+
+    public static final int WHEAT_SEEDS = 163;
+    public static final int WHEAT_ITEM = 164;
+    public static final int BREAD = 165;
+
+    //四套护甲，头盔、胸甲、护腿、靴子
+    public static final int copper_helmet = 138;
+    public static final int copper_chestplate = 139;
+    public static final int copper_leggings = 140;
+    public static final int copper_boots = 141;
+
+    public static final int iron_helmet = 142;
+    public static final int iron_chestplate = 143;
+    public static final int iron_leggings = 144;
+    public static final int iron_boots = 145;
+
+    public static final int gold_helmet = 146;
+    public static final int gold_chestplate = 147;
+    public static final int gold_leggings = 148;
+    public static final int gold_boots = 149;
+
+    public static final int diamond_helmet = 150;
+    public static final int diamond_chestplate = 151;
+    public static final int diamond_leggings = 152;
+    public static final int diamond_boots = 153;
+
     //水的等级，越靠近源越小
     public int getWaterLevel(int x, int y, int z) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return -1;
@@ -146,12 +220,18 @@ public class GameMap {
 
             int level = waterLevel[x][y][0];
 
+            //水挨着岩浆，就把岩浆浇掉
+            quenchAround(x, y);
+
+            //水碰到火把和草就冲垮
+            washAround(x, y);
+
             int belowType = (y + 1 < height) ? map[x][y + 1][0] : AIR;
             int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][0] : 0;
 
             //1. 下落中的水：下面空就继续落；下面已经是水就等着；落到实心才铺开
             if (level == 8) {
-                if (belowType == AIR) {
+                if (belowType == AIR && y + 1 < height) {
                     setWater(x, y + 1, 8);
                     continue;
                 }
@@ -171,7 +251,7 @@ public class GameMap {
             }
 
             //2. 普通水：下面空了就往下落，落下去的水记成 8
-            if (belowType == AIR) {
+            if (belowType == AIR && y + 1 < height) {
                 setWater(x, y + 1, 8);
 
                 //流水被往下引之后自己也稀一档，源不受影响
@@ -227,25 +307,347 @@ public class GameMap {
 
             if (x < 0 || x >= map.length || y < 0 || y >= height) continue;
 
-            int here = map[x][y][0];
-            boolean openAbove = y > 0 && map[x][y - 1][0] == AIR;
-
-            //泥土旁边有草、上面又是空的，就有机会长草
-            if (here == DIRT && openAbove && grassNear(x, y)) {
-                if (rand.nextDouble() < 0.35) {
-                    map[x][y][0] = GRASS_BLOCK;
-                }
-            }
-
-            //草被方块压住就枯回泥土
-            if (here == GRASS_BLOCK && y > 0 && map[x][y - 1][0] != AIR) {
-                map[x][y][0] = DIRT;
+            //三层都更新，第四层是远景，玩家碰不到
+            for (int layer = 0; layer < 3; layer++) {
+                tickCell(x, y, layer, rand);
             }
         }
     }
 
+    //给一格做随机更新
+    private void tickCell(int x, int y, int layer, java.util.Random rand) {
+        int here = map[x][y][layer];
+
+        //上面长着草、蕨不算被盖住
+        boolean openAbove = y > 0
+                && (map[x][y - 1][layer] == AIR || isPlantBlock(map[x][y - 1][layer]));
+
+        //泥土旁边有草、上面又是空的，就有机会长草
+        if (here == DIRT && openAbove && grassNear(x, y, layer)) {
+            if (rand.nextDouble() < 0.35) {
+                map[x][y][layer] = GRASS_BLOCK;
+            }
+            return;
+        }
+
+        //树苗被抽中就往长大走一步
+        if (here == SAPLING_BLOCK || here == BIRCH_SAPLING_BLOCK) {
+            tryGrowSapling(x, y, layer, rand);
+            return;
+        }
+
+        //树叶离开原木就枯掉
+        if ((here == LEAVES || here == BIRCH_LEAVES) && !leafHasLog(x, y, layer)) {
+            map[x][y][layer] = AIR;
+            waterLevel[x][y][layer] = 0;
+            lightDirty = true;
+
+            decayedLeaves.add(new int[]{x, y, here});
+            return;
+        }
+
+        //小麦：底下得是耕地，再按机会长一阶
+        if (here == WHEAT) {
+            int below = (y + 1 < map[0].length) ? map[x][y + 1][layer] : AIR;
+
+            if (below != FARMLAND && below != FARMLAND_WET) {
+                destroyWheat(x, y);
+                return;
+            }
+
+            //太暗不长
+            if (light[x][y] < 9) return;
+
+            int stage = cropStage.getOrDefault(leafKey(x, y, layer), 0);
+
+            //四分之一的机会长一阶，跟原版的节奏差不多
+            if (stage < CROP_MAX_STAGE && rand.nextDouble() < 0.25) {
+                cropStage.put(leafKey(x, y, layer), stage + 1);
+            }
+            return;
+        }
+
+        //耕地：有水就润，湿的没水先退回干的，干的再没水才算荒成泥土
+        if (here == FARMLAND || here == FARMLAND_WET) {
+            boolean watered = waterNear(x, y, layer, 5);
+
+            if (watered) {
+                if (here == FARMLAND) map[x][y][layer] = FARMLAND_WET;
+            } else {
+                if (here == FARMLAND_WET) {
+                    map[x][y][layer] = FARMLAND;
+                } else {
+                    map[x][y][layer] = DIRT;
+
+                    //耕地荒成泥土，上面种的麦子也跟着毁
+                    if (y > 0 && map[x][y - 1][layer] == WHEAT) {
+                        destroyWheat(x, y - 1);
+                    }
+                }
+            }
+            return;
+        }
+
+        //土径被压住就变回泥土
+        if (here == DIRT_PATH && y > 0 && map[x][y - 1][layer] != AIR) {
+            map[x][y][layer] = DIRT;
+            return;
+        }
+
+        //草块只被实心方块压住才枯，长了草不算
+        if (here == GRASS_BLOCK && y > 0) {
+            int above = map[x][y - 1][layer];
+
+            boolean covered = above != AIR && !isPlantBlock(above)
+                    && above != WATER && above != LAVA;
+
+            if (covered) map[x][y][layer] = DIRT;
+        }
+    }
+    //拿骨粉催树苗：45% 概率推进一阶，空间不够就白撒
+    public boolean boneMealSapling(int x, int y, int layer, java.util.Random rand) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
+        int sapling = map[x][y][layer];
+
+        if (sapling != SAPLING_BLOCK && sapling != BIRCH_SAPLING_BLOCK) return false;
+
+        //太暗也不长，但骨粉照样没了
+        if (light[x][y] < 9) return true;
+
+        long key = leafKey(x, y, layer);
+        int stage = saplingGrowth.getOrDefault(key, 0);
+
+        //跟原版一样，一次四成半的机会推进一阶
+        if (rand.nextDouble() < 0.45) {
+            stage++;
+        }
+
+        if (stage < SAPLING_STAGES) {
+            saplingGrowth.put(key, stage);
+            return true;
+        }
+
+        int trunk = 4 + rand.nextInt(3);
+
+        if (!canGrowTree(x, y, layer, trunk)) {
+            saplingGrowth.put(key, SAPLING_STAGES);
+            return true;
+        }
+
+        saplingGrowth.remove(key);
+        growTree(x, y, layer, trunk, sapling);
+
+        lightDirty = true;
+        return true;
+    }
+
+    //树苗被随机刻抽到：进度加一，够了就试着长大
+    private void tryGrowSapling(int x, int y, int layer, java.util.Random rand) {
+        //跟原版一样，太暗就不长
+        if (light[x][y] < 9) return;
+
+        long key = leafKey(x, y, layer);
+
+        int stage = saplingGrowth.getOrDefault(key, 0) + 1;
+
+        if (stage < SAPLING_STAGES) {
+            saplingGrowth.put(key, stage);
+            return;
+        }
+
+        //到点了先掷一次骰子决定这棵树多高
+        int trunk = 4 + rand.nextInt(3);
+
+        //地方不够就不长，留着下次再试
+        if (!canGrowTree(x, y, layer, trunk)) {
+            saplingGrowth.put(key, SAPLING_STAGES);
+            return;
+        }
+
+        saplingGrowth.remove(key);
+        growTree(x, y, layer, trunk, map[x][y][layer]);
+
+        lightDirty = true;
+    }
+
+    //看看这块地够不够长一棵指定高度的树，判的格子和 buildTree 写的格子一致
+    private boolean canGrowTree(int x, int y, int layer, int trunk) {
+        int trunkLayer = layer;
+        int frontLayer = (layer >= 2) ? 1 : layer;
+        int backLayer = Math.min(layer + 1, 2);
+
+        //从树苗那格算起，和 buildTree 一个基准
+        int baseY = y + 1;
+
+        //树干
+        for (int i = 1; i <= trunk; i++) {
+            int ny = baseY - i;
+            if (ny < 0) return false;
+
+            int block = map[x][ny][trunkLayer];
+
+            //最底下那格就是树苗自己，当然算能占
+            if (i == 1 && block == SAPLING_BLOCK) continue;
+
+            if (!canHoldTree(block)) return false;
+        }
+
+        //树冠
+        int startX = x - 2;
+        int startY = baseY - trunk - 4;
+
+        for (int dx = 0; dx < 5; dx++) {
+            for (int dy = 0; dy < 5; dy++) {
+                int tx = startX + dx;
+                int ty = startY + dy;
+
+                if (tx < 0 || tx >= map.length || ty < 0) return false;
+
+                boolean topCorner = (dy == 0) && (dx == 0 || dx == 4);
+                boolean sideMid = (dy == 1 || dy == 4) && (dx == 0 || dx == 4);
+
+                if (topCorner) continue;
+
+                if (sideMid) {
+                    if (!canHoldTree(map[tx][ty][backLayer])) return false;
+                } else {
+                    if (!canHoldTree(map[tx][ty][frontLayer])) return false;
+                    if (!canHoldTree(map[tx][ty][backLayer])) return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    //长树的时候能盖过去的方块：空气或者树叶
+    private boolean canHoldTree(int block) {
+        return block == AIR || block == LEAVES || block == BIRCH_LEAVES;
+    }
+    //真长一棵树：树干和表层树叶在前层，背景树叶往后一层
+    private void growTree(int x, int y, int layer, int trunk, int saplingType) {
+        int trunkLayer = layer;
+        int frontLayer = (layer >= 2) ? 1 : layer;
+        int backLayer = Math.min(layer + 1, 2);
+
+        boolean birch = saplingType == BIRCH_SAPLING_BLOCK;
+
+        int logType = birch ? BIRCH_WOOD : WOOD;
+        int leafType = birch ? BIRCH_LEAVES : LEAVES;
+
+        //树苗自己那格就是“地面”，树干从这一格往上长
+        buildTree(x, y + 1, trunk, trunkLayer, frontLayer, backLayer, logType, leafType);
+    }
+
+    //长一棵树，形状和世界生成时完全一样，层号由调用方给
+    private void buildTree(int x, int baseY, int trunkHeight,
+                           int trunkLayer, int frontLeafLayer, int backLeafLayer,
+                           int logType, int leafType) {
+        //树干
+        for (int i = 1; i <= trunkHeight; i++) {
+            int ny = baseY - i;
+            if (ny < 0) return;
+
+            map[x][ny][trunkLayer] = logType;
+        }
+
+        //树冠 5×5，上面两个角切掉，两侧中间那格只留背景叶
+        int startX = x - 2;
+        int startY = baseY - trunkHeight - 4;
+
+        for (int dx = 0; dx < 5; dx++) {
+            for (int dy = 0; dy < 5; dy++) {
+                int tx = startX + dx;
+                int ty = startY + dy;
+
+                if (tx < 0 || tx >= map.length || ty < 0 || ty >= map[0].length) continue;
+
+                boolean topCorner = (dy == 0) && (dx == 0 || dx == 4);
+                boolean sideMid = (dy == 1 || dy == 4) && (dx == 0 || dx == 4);
+
+                if (topCorner) continue;
+
+                if (sideMid) {
+                    map[tx][ty][backLeafLayer] = leafType;
+                } else {
+                    map[tx][ty][frontLeafLayer] = leafType;
+                    map[tx][ty][backLeafLayer] = leafType;
+                }
+            }
+        }
+    }
+    //周围几格之内有没有水，水源流水都算
+    private boolean waterNear(int x, int y, int layer, int radius) {
+        int height = map[0].length;
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                int nx = x + dx;
+                int ny = y + dy;
+
+                if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
+                if (map[nx][ny][layer] == WATER) return true;
+            }
+        }
+
+        return false;
+    }
+
+    //这片树叶还连不连着原木：上下左右和前后层都要找，碰到原木就算活着
+    private boolean leafHasLog(int x, int y, int layer) {
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        java.util.HashSet<Long> seen = new java.util.HashSet<>();
+
+        queue.add(new int[]{x, y, layer});
+        seen.add(leafKey(x, y, layer));
+
+        //原版是按“离原木几步”判的，树冠加上跨层，得给足距离
+        int limit = 12;
+
+        while (!queue.isEmpty()) {
+            int[] cell = queue.poll();
+            int cx = cell[0];
+            int cy = cell[1];
+            int cl = cell[2];
+
+            for (int d = 0; d < 6; d++) {
+                int nx = cx;
+                int ny = cy;
+                int nl = cl;
+
+                if (d == 0) nx--;
+                else if (d == 1) nx++;
+                else if (d == 2) ny--;
+                else if (d == 3) ny++;
+                else if (d == 4) nl--;
+                else nl++;
+
+                if (nx < 0 || ny < 0 || nl < 0) continue;
+                if (nx >= map.length || ny >= map[0].length || nl >= LAYER_COUNT) continue;
+
+                int block = map[nx][ny][nl];
+
+                //哪一层的原木都算，橡木白桦都行
+                if (block == WOOD || block == BIRCH_WOOD) return true;
+                if (block != LEAVES && block != BIRCH_LEAVES) continue;
+
+                if (Math.abs(nx - x) + Math.abs(ny - y) + Math.abs(nl - layer) > limit) continue;
+
+                if (!seen.add(leafKey(nx, ny, nl))) continue;
+
+                queue.add(new int[]{nx, ny, nl});
+            }
+        }
+
+        return false;
+    }
+
+    //三层一起打包成一个键
+    private long leafKey(int x, int y, int layer) {
+        return ((long) x << 40) | ((long) y << 8) | layer;
+    }
     //周围一圈有没有草方块
-    private boolean grassNear(int x, int y) {
+    private boolean grassNear(int x, int y, int layer) {
         int height = map[0].length;
 
         for (int dx = -1; dx <= 1; dx++) {
@@ -254,7 +656,14 @@ public class GameMap {
                 int ny = y + dy;
 
                 if (nx < 0 || nx >= map.length || ny < 0 || ny >= height) continue;
-                if (map[nx][ny][0] == GRASS_BLOCK) return true;
+
+                //三层都算，前景的草能感染背景的泥土；第四层是远景，不参与
+                for (int dl = -1; dl <= 1; dl++) {
+                    int nl = layer + dl;
+                    if (nl < 0 || nl >= 3) continue;
+
+                    if (map[nx][ny][nl] == GRASS_BLOCK) return true;
+                }
             }
         }
         return false;
@@ -264,6 +673,200 @@ public class GameMap {
     private void setWater(int x, int y, int level) {
         map[x][y][0] = WATER;
         waterLevel[x][y][0] = level;
+    }
+
+    //流体四邻的火把、草、蕨都会被冲垮
+    private void washAround(int x, int y) {
+        washAt(x - 1, y);
+        washAt(x + 1, y);
+        washAt(x, y - 1);
+        washAt(x, y + 1);
+    }
+
+    private void washAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+
+        int block = map[x][y][0];
+
+        //火把冲断了自己掉下来
+        if (block == TORCH) {
+            map[x][y][0] = AIR;
+            waterLevel[x][y][0] = 0;
+            lightDirty = true;
+
+            washedItems.add(new int[]{x, y, TORCH});
+            return;
+        }
+
+        //小麦被冲走，按阶段记掉落
+        if (block == WHEAT) {
+            destroyWheat(x, y);
+            return;
+        }
+
+        //草和蕨直接没了，什么都不掉
+        if (block == SHORT_GRASS || block == TALL_GRASS || block == FERN || block == LARGE_FERN) {
+            map[x][y][0] = AIR;
+            waterLevel[x][y][0] = 0;
+        }
+    }
+
+    //水碰到岩浆：岩浆源变黑曜石，流动的岩浆变圆石
+    private void quenchAround(int x, int y) {
+        quenchAt(x - 1, y);
+        quenchAt(x + 1, y);
+        quenchAt(x, y - 1);
+        quenchAt(x, y + 1);
+    }
+
+    private void quenchAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (map[x][y][0] != LAVA) return;
+
+        boolean source = waterLevel[x][y][0] == 0;
+
+        map[x][y][0] = source ? OBSIDIAN : COBBLESTONE;
+        waterLevel[x][y][0] = 0;
+        lightDirty = true;
+    }
+
+    //岩浆流动：逻辑和流水一模一样，只是调用间隔更长
+    public void tickLava(int centerX, int centerY, int radius) {
+        int height = map[0].length;
+
+        int fromX = Math.max(0, centerX - radius);
+        int toX = Math.min(map.length - 1, centerX + radius);
+        int fromY = Math.max(0, centerY - radius);
+        int toY = Math.min(height - 1, centerY + radius);
+
+        //这一轮只处理已有的岩浆，新流出来的下轮再说
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = fromY; y <= toY; y++) {
+                if (map[x][y][0] == LAVA) {
+                    queue.add(new int[]{x, y});
+                }
+            }
+        }
+
+        while (!queue.isEmpty()) {
+            int[] cell = queue.poll();
+            int x = cell[0];
+            int y = cell[1];
+
+            if (map[x][y][0] != LAVA) continue;
+
+            int level = waterLevel[x][y][0];
+
+            int belowType = (y + 1 < height) ? map[x][y + 1][0] : AIR;
+            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][0] : 0;
+
+            //岩浆也会把火把和草烧掉
+            washAround(x, y);
+
+            //1. 下落中的岩浆：下面空就继续落；下面已经是岩浆就等着；落到实心才铺开
+            if (level == 8) {
+                if (belowType == AIR && y + 1 < height) {
+                    setLava(x, y + 1, 8);
+                    continue;
+                }
+                if (belowType == LAVA) {
+                    //柱中间：上面还在浇就一直当柱子，上面断了就转成普通流水等它干掉
+                    if (y > 0 && map[x][y - 1][0] == LAVA) {
+                        continue;
+                    }
+
+                    waterLevel[x][y][0] = 2;
+                    continue;
+                }
+
+                waterLevel[x][y][0] = 2;
+                spreadLava(x, y, 4);
+                continue;
+            }
+
+            //2. 普通岩浆：下面空了就往下落，落下去记成 8
+            if (belowType == AIR && y + 1 < height) {
+                setLava(x, y + 1, 8);
+
+                //流动的岩浆被往下引之后自己也稀一档，源不受影响
+                if (level != 0) {
+                    int thinner = level + 2;
+                    if (thinner > 7) {
+                        map[x][y][0] = AIR;
+                        waterLevel[x][y][0] = 0;
+                        lightDirty = true;
+                    } else {
+                        waterLevel[x][y][0] = thinner;
+                    }
+                }
+                continue;
+            }
+
+            //3. 下面还是下落中的岩浆柱：先别横向散开
+            boolean shaftBelow = belowType == LAVA && belowLevel == 8;
+
+            //4. 源：落不下去才往两边铺；给柱子供水的时候不铺
+            if (level == 0) {
+                if (!shaftBelow) spreadLava(x, y, 2);
+                continue;
+            }
+
+            //5. 流动的岩浆：没人养就逐级变浅，浅过 7 就没了
+            if (!lavaFed(x, y, level)) {
+                int thinner = level + 2;
+
+                if (thinner > 7) {
+                    map[x][y][0] = AIR;
+                    waterLevel[x][y][0] = 0;
+                    lightDirty = true;
+                } else {
+                    waterLevel[x][y][0] = thinner;
+                }
+                continue;
+            }
+
+            if (shaftBelow) continue;
+
+            spreadLava(x, y, level + 2);
+        }
+    }
+
+    //这格岩浆还有没有来源：上面落下来，或者旁边更浅
+    private boolean lavaFed(int x, int y, int level) {
+        if (y > 0 && map[x][y - 1][0] == LAVA) return true;
+
+        if (x > 0 && map[x - 1][y][0] == LAVA && waterLevel[x - 1][y][0] < level) return true;
+        if (x + 1 < map.length && map[x + 1][y][0] == LAVA && waterLevel[x + 1][y][0] < level) return true;
+
+        return false;
+    }
+
+    //往左右空气里铺
+    private void spreadLava(int x, int y, int level) {
+        if (level > 7) return;
+
+        for (int dx = -1; dx <= 1; dx += 2) {
+            int nx = x + dx;
+            if (nx < 0 || nx >= map.length) continue;
+            if (map[nx][y][0] != AIR) continue;
+
+            setLava(nx, y, level);
+        }
+    }
+
+    private void setLava(int x, int y, int level) {
+        map[x][y][0] = LAVA;
+        waterLevel[x][y][0] = level;
+        lightDirty = true;
+    }
+
+    //给渲染用：这一格的流体等级，0 是源
+    public int getFluidLevel(int x, int y, int layer) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 0;
+
+        return waterLevel[x][y][layer];
     }
 
     //这一格还有没有水在供：上面有水浇下来，或者左右有更浅的水
@@ -301,6 +904,17 @@ public class GameMap {
         if (type == stone_pickaxe || type == stone_axe || type == stone_shovel || type == stone_sword) return 131;
 
         //铜原版没有，取个居中的数；铁 250、金 32、钻石 1561 都是原版
+        //锄头的耐久和同材质的其它工具一样
+        if (type == wooden_hoe) return 59;
+        if (type == stone_hoe) return 131;
+        if (type == copper_hoe) return 190;
+        if (type == iron_hoe) return 250;
+        if (type == gold_hoe) return 32;
+        if (type == diamond_hoe) return 1561;
+
+        //剪刀也有耐久，原版是 238
+        if (type == SHEARS) return 238;
+
         if (type == copper_pickaxe || type == copper_axe || type == copper_shovel || type == copper_sword) return 190;
         if (type == iron_pickaxe || type == iron_axe || type == iron_shovel || type == iron_sword) return 250;
         if (type == gold_pickaxe || type == gold_axe || type == gold_shovel || type == gold_sword) return 32;
@@ -384,7 +998,13 @@ public class GameMap {
             carveCave(x, surfaceHig[x] + depth, caveRand);
         }
 
-        //洞里挖完了，往石头里撒矿
+        //草方块上撒点草和蕨
+        generatePlants(new Random());
+
+        //洞挖完了，先在深坑底部积点岩浆
+        generateLava(new Random());
+
+        //再往石头里撒矿
         generateOres(new Random());
 
         //再在地形上挖湖：每格小概率起一个，宽度和深度都随机
@@ -401,6 +1021,9 @@ public class GameMap {
             x += half * 2;
         }
 
+        //湖把地形挖掉了，留下来的草和蕨得清一遍
+        fixFloatingPlants();
+
 
         int startX = 0;
         int startY = 0;
@@ -411,48 +1034,16 @@ public class GameMap {
             if (treeRand.nextDouble() < 0.1) {
                 int h = surfaceHig[x];
                 if (map[x][h][0] == GRASS_BLOCK && h > 6) {
-                    //树干四到六格高
+                    //树干四到六格高，树形交给 buildTree 统一处理
                     int treeHeight = 4 + treeRand.nextInt(3);
 
-                    for (int i = 1; i <= treeHeight; i++) {
-                        map[x][h - i][0] = AIR;
-                        map[x][h - i][1] = WOOD;
-                        map[x][h - i][2] = AIR;
-                        map[x][h - i][3] = AIR;
-                    }
+                    //三成是白桦
+                    boolean birch = treeRand.nextDouble() < 0.3;
 
-                    //树冠是5乘5，四个角要切掉
-                    startX = x - 2;
-                    startY = h - treeHeight - 4;
+                    int logType = birch ? BIRCH_WOOD : WOOD;
+                    int leafType = birch ? BIRCH_LEAVES : LEAVES;
 
-                    for (int dx = 0; dx < 5; dx++) {
-                        for (int dy = 0; dy < 5; dy++) {
-                            int targetX = startX + dx;
-                            int targetY = startY + dy;
-
-                            if (targetX >= 0 && targetX < mapWidth && targetY >= 0 && targetY < mapHeigh) {
-
-                                boolean isTopCorner = (dy == 0) && (dx == 0 || dx == 4);
-                                boolean isSideMid = (dy == 1 || dy == 4) && (dx == 0 || dx == 4);
-
-                                if (isTopCorner) {
-                                    continue;
-                                }
-
-                                if (isSideMid) {
-                                    map[targetX][targetY][0] = AIR;
-                                    map[targetX][targetY][1] = AIR;
-                                    map[targetX][targetY][2] = LEAVES;
-                                    map[targetX][targetY][3] = AIR;
-                                } else {
-                                    map[targetX][targetY][0] = AIR;
-                                    map[targetX][targetY][1] = LEAVES;
-                                    map[targetX][targetY][2] = LEAVES;
-                                    map[targetX][targetY][3] = AIR;
-                                }
-                            }
-                        }
-                    }
+                    buildTree(x, h, treeHeight, 1, 1, 2, logType, leafType);
                 }
             }
         }
@@ -495,6 +1086,191 @@ public class GameMap {
         return deepslateTop != null && x >= 0 && x < map.length && y >= deepslateTop[x];
     }
 
+    //麦子被外因毁掉，记下坐标和阶段，交给外面掉落
+    private void destroyWheat(int x, int y) {
+        long key = leafKey(x, y, 0);
+        int stage = cropStage.getOrDefault(key, 0);
+
+        map[x][y][0] = AIR;
+        cropStage.remove(key);
+
+        washedItems.add(new int[]{x, y, WHEAT, stage});
+    }
+
+    //骨粉催小麦：一次推进两到四阶
+    public boolean boneMealWheat(int x, int y, int layer, java.util.Random rand) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
+        if (map[x][y][layer] != WHEAT) return false;
+
+        long key = leafKey(x, y, layer);
+        int stage = cropStage.getOrDefault(key, 0);
+
+        //熟透了就别浪费骨粉了
+        if (stage >= CROP_MAX_STAGE) return false;
+
+        int grow = 2 + rand.nextInt(3);
+        int next = Math.min(CROP_MAX_STAGE, stage + grow);
+
+        cropStage.put(key, next);
+        return true;
+    }
+
+    //种小麦：记下阶段从零开始
+    public void plantWheat(int x, int y, int layer) {
+        map[x][y][layer] = WHEAT;
+        cropStage.put(leafKey(x, y, layer), 0);
+    }
+
+    //这几种是草和蕨
+    private boolean isPlantBlock(int block) {
+        return block == SHORT_GRASS || block == TALL_GRASS
+                || block == FERN || block == LARGE_FERN;
+    }
+
+    //这几种是花
+    private boolean isFlowerBlock(int block) {
+        return block >= DANDELION && block <= LILY_OF_THE_VALLEY;
+    }
+
+    //草和蕨底下没土了就清掉，挖湖之后要跑一遍
+    private void fixFloatingPlants() {
+        int height = map[0].length;
+
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < height; y++) {
+                for (int layer = 0; layer < 3; layer++) {
+                    int block = map[x][y][layer];
+
+                    boolean plant = isPlantBlock(block) || isFlowerBlock(block);
+
+                    if (!plant) continue;
+
+                    if (y + 1 >= height) {
+                        map[x][y][layer] = AIR;
+                        continue;
+                    }
+
+                    int below = map[x][y + 1][layer];
+
+                    if (below != GRASS_BLOCK && below != DIRT) {
+                        map[x][y][layer] = AIR;
+                    }
+                }
+            }
+        }
+    }
+
+    //随机挑一株草或花：花占四分之一
+    private int randomPlant(java.util.Random rand) {
+        if (rand.nextDouble() < 0.25) {
+            return DANDELION + rand.nextInt(LILY_OF_THE_VALLEY - DANDELION + 1);
+        }
+
+        double pick = rand.nextDouble() * 15;
+
+        if (pick < 8) return SHORT_GRASS;
+        if (pick < 10) return TALL_GRASS;
+        if (pick < 14) return FERN;
+
+        return LARGE_FERN;
+    }
+
+    //骨粉撒在土或草上：三层半径三格内八成的机会长出花草
+    public boolean boneMealGround(int x, int y, int layer, java.util.Random rand) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
+
+        int here = map[x][y][layer];
+
+        if (here != GRASS_BLOCK && here != DIRT) return false;
+
+        //被方块压住的土不长东西
+        if (y > 0 && map[x][y - 1][layer] != AIR) return false;
+
+        int height = map[0].length;
+        int radius = 3;
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                int nx = x + dx;
+                int ny = y + dy;
+
+                if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
+
+                for (int l = 0; l < 3; l++) {
+                    int ground = map[nx][ny][l];
+
+                    if (ground != GRASS_BLOCK && ground != DIRT) continue;
+                    if (ny <= 0 || map[nx][ny - 1][l] != AIR) continue;
+
+                    if (rand.nextDouble() >= 0.8) continue;
+
+                    map[nx][ny - 1][l] = randomPlant(rand);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    //草方块上撒草和蕨，十五成里八草二高草四蕨一高蕨
+    private void generatePlants(java.util.Random rand) {
+        for (int x = 0; x < map.length; x++) {
+            int h = surfaceHig[x];
+
+            if (h <= 1 || h >= map[0].length) continue;
+
+            //三层都撒，概率一样
+            for (int layer = 0; layer < 3; layer++) {
+                int ground = map[x][h][layer];
+
+                //前层只认草方块，背景层草还没长过来，土也认
+                boolean soil = ground == GRASS_BLOCK
+                        || (layer > 0 && ground == DIRT);
+
+                if (!soil) continue;
+                if (map[x][h - 1][layer] != AIR) continue;
+
+                if (rand.nextDouble() >= 0.12) continue;
+
+                map[x][h - 1][layer] = randomPlant(rand);
+            }
+        }
+    }
+
+    //矿洞底部会积岩浆，越深越多
+    private void generateLava(java.util.Random rand) {
+        int height = map[0].length;
+
+        for (int x = 0; x < map.length; x++) {
+            int surface = surfaceHig[x];
+
+            for (int y = surface + 20; y < height - 1; y++) {
+                if (map[x][y][0] != AIR) continue;
+
+                //底下得是实心的，才有“积在坑底”的样子
+                if (map[x][y + 1][0] == AIR) continue;
+
+                int depth = y - surface;
+
+                //越深越容易碰到，浅处基本没有；概率压低，但一出就是一大片
+                double chance = 0.01;
+                if (depth > 45) chance = 0.035;
+
+                if (rand.nextDouble() >= chance) continue;
+
+                //铺得长一些，三到十二格
+                int len = 3 + rand.nextInt(10);
+
+                for (int i = 0; i < len && x + i < map.length; i++) {
+                    if (map[x + i][y][0] != AIR) break;
+                    if (map[x + i][y + 1][0] == AIR) break;
+
+                    map[x + i][y][0] = LAVA;
+                }
+            }
+        }
+    }
+
     //按深度往石头里撒矿脉：先挑种子点，再在周围长一小团
     private void generateOres(Random rand) {
         int height = map[0].length;
@@ -518,8 +1294,8 @@ public class GameMap {
                     int ore = oreAt(depth, roll, isDeep(x, y));
                     if (ore == 0) continue;
 
-                    //背景层的矿更稀疏：第二层四成，第三层两成
-                    double layerScale = layer == 0 ? 1.0 : (layer == 1 ? 0.4 : 0.2);
+                    //三层各占 50%、40%、10%，按 1 : 0.8 : 0.2 换算
+                    double layerScale = layer == 0 ? 1.0 : (layer == 1 ? 0.8 : 0.2);
                     if (layer > 0 && rand.nextDouble() > layerScale) continue;
 
                     growVein(x, y, ore, rand, layer);
@@ -880,12 +1656,65 @@ public class GameMap {
         }
     }
 
+    //种下的树苗各长到第几步
+    private final java.util.Map<Long, Integer> saplingGrowth = new java.util.HashMap<>();
+
+    //抽中几次才长大
+    private static final int SAPLING_STAGES = 5;
+
+    //被水冲垮、掉的出来的东西，交给外面生成实体
+    private final java.util.List<int[]> washedItems = new java.util.ArrayList<>();
+
+    //取走这一轮冲下来的东西
+    public java.util.List<int[]> takeWashedItems() {
+        if (washedItems.isEmpty()) return washedItems;
+
+        java.util.List<int[]> out = new java.util.ArrayList<>(washedItems);
+        washedItems.clear();
+
+        return out;
+    }
+
+    //小麦长到第几阶段了
+    private final java.util.Map<Long, Integer> cropStage = new java.util.HashMap<>();
+
+    //一共八个阶段，七就是熟了
+    private static final int CROP_MAX_STAGE = 7;
+
+    //给渲染用
+    public int getCropStage(int x, int y, int layer) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 0;
+
+        return cropStage.getOrDefault(leafKey(x, y, layer), 0);
+    }
+
+    //这一轮枯萎掉的树叶，交给外面去处理掉落
+    private final java.util.List<int[]> decayedLeaves = new java.util.ArrayList<>();
+
+    //取走并清空这一轮的枯萎记录
+    public java.util.List<int[]> takeDecayedLeaves() {
+        if (decayedLeaves.isEmpty()) return decayedLeaves;
+
+        java.util.List<int[]> out = new java.util.ArrayList<>(decayedLeaves);
+        decayedLeaves.clear();
+
+        return out;
+    }
+
+    //玩家走远了，光照窗口也要跟着挪
+    public void markLightDirty() {
+        lightDirty = true;
+    }
+
+    //光照只算玩家周围这一圈，视野外的黑了也看不见
+    private static final int LIGHT_RADIUS = 56;
+
     //光脏了就重算一次，玩家挖放方块之后才触发
-    public void refreshLightIfDirty() {
+    public void refreshLightIfDirty(int centerX, int centerY) {
         if (!lightDirty) return;
 
         lightDirty = false;
-        computeLight();
+        computeLight(centerX, centerY, LIGHT_RADIUS);
     }
 
     //光是不是挡住：空气和火把透，水叶子和方块挡一部分
@@ -902,40 +1731,45 @@ public class GameMap {
     }
 
     //全图重算一次光照：天空光从露天的地方灌下来，火把再各自往外照
-    private void computeLight() {
+    private void computeLight(int centerX, int centerY, int radius) {
         int height = map[0].length;
 
-        for (int x = 0; x < map.length; x++) {
-            for (int y = 0; y < height; y++) {
+        int fromX = Math.max(0, centerX - radius);
+        int toX = Math.min(map.length - 1, centerX + radius);
+        int fromY = Math.max(0, centerY - radius);
+        int toY = Math.min(height - 1, centerY + radius);
+
+        //只清这一块，外面的光照留着不管，反正看不见
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = fromY; y <= toY; y++) {
                 light[x][y] = 0;
             }
         }
 
         java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
 
-        //天空光：露天的格子直接给满
-        for (int x = 0; x < map.length; x++) {
-            for (int y = 0; y < height; y++) {
+        //天空光：这一块的露天格子直接给满
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = 0; y <= toY; y++) {
                 if (blocksLight(map[x][y][0])) break;
 
-                light[x][y] = 15;
-                queue.add(new int[]{x, y, 15});
+                if (y >= fromY) {
+                    light[x][y] = 15;
+                    queue.add(new int[]{x, y, 15});
+                }
             }
         }
 
-        //火把：自己那格给 14
-        for (int x = 0; x < map.length; x++) {
-            for (int y = 0; y < height; y++) {
+        //火把、岩浆、着着的熔炉
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = fromY; y <= toY; y++) {
                 int here = map[x][y][0];
 
-                //火把和岩浆都发光，岩浆更亮
                 boolean burning = litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
                 if (here != TORCH && here != LAVA && !burning) continue;
 
-                int source = 15;
-
-                light[x][y] = source;
-                queue.add(new int[]{x, y, source});
+                light[x][y] = 15;
+                queue.add(new int[]{x, y, 15});
             }
         }
 
@@ -948,7 +1782,7 @@ public class GameMap {
             }
         }
 
-        //从亮的地方往外漫，经过一格扣一点，遇到不透光的就停
+        //从亮的地方往外漫，出了这块就不再传
         while (!queue.isEmpty()) {
             int[] cell = queue.poll();
             int x = cell[0];
@@ -961,7 +1795,7 @@ public class GameMap {
                 int nx = x + (d == 0 ? -1 : d == 1 ? 1 : 0);
                 int ny = y + (d == 2 ? -1 : d == 3 ? 1 : 0);
 
-                if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
+                if (nx < fromX || nx > toX || ny < fromY || ny > toY) continue;
 
                 int next = level - lightCost(map[nx][ny][0]);
                 if (next <= light[nx][ny]) continue;
@@ -974,7 +1808,6 @@ public class GameMap {
             }
         }
     }
-
     //某一列的地表在第几格，越界就返回地图中间
     public int getSurfaceHeight(int x) {
         if (x < 0 || x >= surfaceHig.length) return surfaceHig.length / 2;

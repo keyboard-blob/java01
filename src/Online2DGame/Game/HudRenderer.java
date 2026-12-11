@@ -173,9 +173,25 @@ public final class HudRenderer {
 
         //一个的东西不显示数字，原版也是这样
         if (count > 1) {
+            String text = String.valueOf(count);
+
+            g.setFont(new Font("Arial", Font.BOLD, 11));
+
+            int textX = x + size - 4 - g.getFontMetrics().stringWidth(text);
+            int textY = y + size - 3;
+
+            //先描一圈黑边，浅色图标上才看得清
+            g.setColor(Color.BLACK);
+
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (dx == 0 && dy == 0) continue;
+                    g.drawString(text, textX + dx, textY + dy);
+                }
+            }
+
             g.setColor(Color.WHITE);
-            g.setFont(new Font("Arial", Font.BOLD, 14));
-            g.drawString(String.valueOf(count), x + size - 16, y + size - 2);
+            g.drawString(text, textX, textY);
         }
     }
 

@@ -38,7 +38,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     private double cameraX = 0;
     private double cameraY = 0;
-    private static final int SPAWN_X = 10;
+
+    //第一帧或者重生时，镜头直接跳到位，不做缓动
+    private boolean cameraSnapped = false;
+    //出生点放在世界正中间
+    private final int SPAWN_X = mapWidth / 2;
     private double playerX = SPAWN_X;
     private double playerY = 3;
     private double speed = 0.075;
@@ -69,6 +73,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //烧一个东西要几秒
     private static final double SMELT_SECONDS = 8;
 
+    //各种小粒子，撒骨粉、挖方块都用它
+    private final java.util.List<Particle> particles = new java.util.ArrayList<>();
+
+    //粒子受的重力，比方块轻
+    private static final double PARTICLE_GRAVITY = 0.006;
+
+    //正在下坠的沙子
+    private final java.util.List<FallingSand> fallingSands = new java.util.ArrayList<>();
+
+    //沙子下落的重力，还有最快能多快
+    private static final double SAND_GRAVITY = 0.008;
+    private static final double SAND_MAX_SPEED = 0.18;
+
     //掉落物下落的重力
     private static final double DROP_GRAVITY = 0.02;
 
@@ -80,7 +97,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //草的随机刻：范围放大到 40，抽样数按面积同比例放大，密度不变
     private static final int GRASS_RADIUS = 40;
-    private static final int GRASS_SAMPLES = 48;
+    private static final int GRASS_SAMPLES = 20;
+
+    //岩浆掉血的累计，还有着火的剩余秒数
+    private int lavaTick = 0;
+    private double lavaAccum = 0;
+    private double burnAccum = 0;
+    private double burnSeconds = 0;
+    private double fireFrame = 0;
+
+    //光照窗口上次算的中心，走远了要挪
+    private int lightAnchorX = Integer.MIN_VALUE;
+    private int lightAnchorY = Integer.MIN_VALUE;
 
     //氧气：头顶在水里才掉，出水慢慢回
     private int air = 20;
@@ -176,7 +204,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseMotionListener(this);
         this.addMouseWheelListener(this);
 
-        hotbar[0]=new ItemStack(GameMap.diamond_axe,1);
+        hotbar[0]=new ItemStack(GameMap.CRAFTING_TABLE,64);
+        hotbar[1]=new ItemStack(GameMap.STONE,64);
+        hotbar[2]=new ItemStack(GameMap.BIRCH_LEAVES,64);
+        hotbar[3]=new ItemStack(GameMap.diamond_pickaxe,64);
+        hotbar[4]=new ItemStack(GameMap.diamond_shovel,1);
+        hotbar[5]=new ItemStack(GameMap.diamond_axe,1);
+        hotbar[6]=new ItemStack(GameMap.diamond_hoe,64);
+        hotbar[7]=new ItemStack(GameMap.WHEAT_SEEDS,64);
+        hotbar[8]=new ItemStack(GameMap.BONE_MEAL,64);
 
         new Timer(16, new ActionListener() {
             @Override
@@ -187,12 +223,66 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }).start();
     }
 
+    //把手上这格东西朝鼠标方向扔出去
+    private void throwSelected(boolean wholeStack) {
+        ItemStack held = hotbar[selectedSlot];
+
+        if (held == null || held.count <= 0) return;
+
+        int throwCount = wholeStack ? held.count : 1;
+
+        spawnThrownItem(held.type, throwCount);
+
+        held.count -= throwCount;
+        if (held.count <= 0) hotbar[selectedSlot] = null;
+
+        swinging = true;
+        swingTime = 0;
+    }
+
+    //把手里拖着的那一堆扔出去，背包界面用
+    private void throwCursorStack() {
+        if (cursorStack == null) return;
+
+        spawnThrownItem(cursorStack.type, cursorStack.count);
+        cursorStack = null;
+    }
+
+    //按玩家指向算出方向，生成一个带初速度的掉落物
+    private void spawnThrownItem(int type, int count) {
+        double worldMouseX = cameraX + mouseX / (double) blockSize;
+        double worldMouseY = cameraY + mouseY / (double) blockSize;
+
+        double dx = worldMouseX - (playerX + 0.25);
+        double dy = worldMouseY - (playerY - 1.0);
+
+        double len = Math.sqrt(dx * dx + dy * dy);
+
+        if (len < 0.01) {
+            dx = facingLeft ? -1 : 1;
+            dy = 0;
+            len = 1;
+        }
+
+        double speed = 0.18;
+
+        DroppedItem item = new DroppedItem(playerX + 0.25, playerY - 1.2, type, count);
+        item.pickupDelay = 30;
+        item.velocityX = dx / len * speed;
+        item.velocityY = dy / len * speed - 0.05;
+
+        drops.add(item);
+    }
+
     //把玩家放到出生点那一列的地表上
     private void setSpawnOnGround() {
         playerX = SPAWN_X;
         playerY = gameMap.getSurfaceHeight(SPAWN_X);
         velocityY = 0;
         fallPeakY = playerY;
+
+        //镜头下一帧直接对上去，别从左上角飞过来
+        cameraSnapped = false;
     }
 
     //往背包里塞，塞不下的把剩下的返回，一个都塞不下就返回原数
@@ -258,7 +348,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //挡人的方块，水是能走进去的
     private boolean isSolid(int gridX, int gridY) {
         int block = gameMap.getBlock(gridX, gridY, 0);
-        return block != GameMap.AIR && block != GameMap.WATER && block != GameMap.TORCH;
+        return block != GameMap.AIR && block != GameMap.WATER && block != GameMap.LAVA
+                && block != GameMap.TORCH
+                && block != GameMap.SAPLING_BLOCK && block != GameMap.BIRCH_SAPLING_BLOCK
+                && block != GameMap.WHEAT
+                && !BlockRenderer.isPlant(block);
     }
 
     //脚下那格是不是水；按脚判，人才浮得满，不然半身就卡住
@@ -332,6 +426,42 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             HudRenderer.drawItemIcon(g, d.type, d.count, dropX, dropY, dropSize);
         }
 
+        //下坠中的沙子，画在方块上面
+        for (FallingSand s : fallingSands) {
+            int sandX = (int) ((s.x - cameraX) * blockSize);
+            int sandY = (int) ((s.y - cameraY) * blockSize);
+
+            java.awt.image.BufferedImage[] sand = Textures.BLOCK_IMAGES.get(GameMap.SAND);
+            if (sand != null && sand[0] != null) {
+                g.drawImage(sand[0], sandX, sandY, blockSize, blockSize, null);
+            }
+        }
+
+        //粒子画在最上面一层
+        for (Particle p : particles) {
+            int px = (int) ((p.x - cameraX) * blockSize);
+            int py = (int) ((p.y - cameraY) * blockSize);
+
+            //快没了的粒子淡出
+            int alpha = 255 * p.life / Math.max(1, p.maxLife);
+            if (alpha > 255) alpha = 255;
+
+            g.setColor(new java.awt.Color(p.color.getRed(), p.color.getGreen(),
+                    p.color.getBlue(), alpha));
+
+            if (p.image != null) {
+                g.drawImage(p.image, px, py, p.size, p.size, null);
+            } else if (p.star) {
+                //四棱星：一横一竖拼个十字
+                int arm = Math.max(1, p.size / 3);
+
+                g.fillRect(px - p.size / 2, py - arm / 2, p.size, Math.max(1, arm));
+                g.fillRect(px - arm / 2, py - p.size / 2, Math.max(1, arm), p.size);
+            } else {
+                g.fillRect(px, py, p.size, p.size);
+            }
+        }
+
         //挖掘进度，越挖越黑
         if (isLeftMouseDown && breakTargetX != -1 && breakTargetY != -1) {
             int targetBlockType = gameMap.getBlock(breakTargetX, breakTargetY, currentLayer);
@@ -381,6 +511,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 sideView, facingLeft, moving, walkPhase, sprinting && !inWaterState,
                 heldType, armPose, sneaking);
 
+        //身上着火了，糊一层火
+        if (burnSeconds > 0 && Textures.FIRE[0] != null) {
+            int frame = ((int) fireFrame) % 2;
+            java.awt.image.BufferedImage fire = Textures.FIRE[frame];
+
+            if (fire != null) {
+                g.drawImage(fire, pixelX - blockSize / 2, pixelY - blockSize / 2,
+                        playerWidth + blockSize, playerHeight + blockSize / 2, null);
+            }
+        }
+
         //水补画在人后面，泡进去才像是被水包住
         BlockRenderer waterRenderer = new BlockRenderer(gameMap, blockSize, cameraX, cameraY,
                 currentLayer, hideHighlight, true);
@@ -388,8 +529,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         for (int wx = startX; wx < endX; wx++) {
             for (int wy = startY; wy < endY; wy++) {
                 for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
-                    if (gameMap.getBlock(wx, wy, layer) == GameMap.WATER) {
-                        waterRenderer.draw(g, wx, wy, layer, GameMap.WATER, true);
+                    int fluid = gameMap.getBlock(wx, wy, layer);
+
+                    //水和岩浆都补画在玩家之后
+                    if (fluid == GameMap.WATER || fluid == GameMap.LAVA) {
+                        waterRenderer.draw(g, wx, wy, layer, fluid, true);
                     }
                 }
             }
@@ -563,11 +707,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int startY = py + 14 + size * SLOT + 16;
         int x = mx - (px + 12);
         int y = my - startY;
-        if (x < 0 || y < 0) return;
 
         int col = x / SLOT;
         int row = y / SLOT;
-        if (col < 0 || col > 8 || row < 0 || row > 3) return;
+
+        boolean onSlots = x >= 0 && y >= 0 && col >= 0 && col <= 8 && row >= 0 && row <= 3;
+
+        //点到界面外，就把手上拖着的那堆扔出去
+        if (!onSlots) {
+            throwCursorStack();
+            return;
+        }
 
         clickSlot(row * 9 + col, right);
     }
@@ -1115,7 +1265,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //当前层下面任意一层有方块，就说明这一格被挡住了
     private boolean hasBlockBelow(int gridX, int gridY, int layer) {
         for (int i = 0; i < layer; i++) {
-            if (gameMap.getBlock(gridX, gridY, i) != GameMap.AIR) return true;
+            int block = gameMap.getBlock(gridX, gridY, i);
+
+            //流体挡不住别的层放方块
+            if (block == GameMap.AIR || block == GameMap.WATER || block == GameMap.LAVA) continue;
+
+            return true;
         }
         return false;
     }
@@ -1128,20 +1283,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //原版硬度值，-1 表示挖不动
     private double hardnessOf(int blockType) {
         if (blockType == GameMap.TORCH) return 0;
+        if (blockType == GameMap.SAPLING_BLOCK) return 0;
+        if (BlockRenderer.isPlant(blockType) || blockType == GameMap.WHEAT) return 0;
+        if (blockType == GameMap.BIRCH_SAPLING_BLOCK) return 0;
 
         if (blockType == GameMap.SNOW) return 0.2;
         if (blockType == GameMap.LEAVES) return 0.2;
+        if (blockType == GameMap.BIRCH_LEAVES) return 0.2;
+
+        if (blockType == GameMap.FARMLAND) return 0.6;
+        if (blockType == GameMap.FARMLAND_WET) return 0.6;
+        if (blockType == GameMap.DIRT_PATH) return 0.65;
 
         if (blockType == GameMap.DIRT) return 0.5;
         if (blockType == GameMap.GRASS_BLOCK) return 0.5;
         if (blockType == GameMap.SAND) return 0.5;
 
         if (blockType == GameMap.WOOD) return 2.0;
+        if (blockType == GameMap.BIRCH_WOOD) return 2.0;
         if (blockType == GameMap.PLANKS) return 2.0;
+        if (blockType == GameMap.BIRCH_PLANKS) return 2.0;
         if (blockType == GameMap.CRAFTING_TABLE) return 2.5;
         if (blockType == GameMap.FURNACE) return 3.5;
 
         if (blockType == GameMap.STONE) return 1.5;
+        if (blockType == GameMap.COBBLESTONE) return 2.0;
+        if (blockType == GameMap.OBSIDIAN) return 50;
         if (blockType == GameMap.DEEPSLATE) return 3.0;
 
         if (blockType == GameMap.COAL_ORE) return 3.0;
@@ -1158,6 +1325,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //水挖不动，等以后有铁桶再说
         return -1;
+    }
+
+    //这六把是锄头
+    private boolean isHoe(int type) {
+        return isKind(type, GameMap.wooden_hoe, GameMap.stone_hoe, GameMap.copper_hoe,
+                GameMap.iron_hoe, GameMap.gold_hoe, GameMap.diamond_hoe);
+    }
+
+    //这六把是铲子
+    private boolean isShovel(int type) {
+        return isKind(type, GameMap.wooden_shovel, GameMap.stone_shovel, GameMap.copper_shovel,
+                GameMap.iron_shovel, GameMap.gold_shovel, GameMap.diamond_shovel);
     }
 
     //这种方块空手采不下来，非得用对路的工具
@@ -1216,11 +1395,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         boolean isShovel = isKind(hand.type, GameMap.wooden_shovel, GameMap.stone_shovel,
                 GameMap.copper_shovel, GameMap.iron_shovel, GameMap.gold_shovel, GameMap.diamond_shovel);
 
-        //斧头砍木类，镐子敲石头，铲子铲土和草
-        if (isAxe && (blockType == GameMap.WOOD || blockType == GameMap.PLANKS
-                || blockType == GameMap.CRAFTING_TABLE || blockType == GameMap.FURNACE)) return speed;
+        //剪刀剪树叶，原版是瞬发
+        if (hand.type == GameMap.SHEARS
+                && (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES)) return 15;
 
-        if (isPickaxe && (blockType == GameMap.STONE || blockType == GameMap.COAL_ORE
+        //斧头砍木类，镐子敲石头和熔炉，铲子铲土和草
+        if (isAxe && (blockType == GameMap.WOOD || blockType == GameMap.PLANKS
+                || blockType == GameMap.BIRCH_WOOD || blockType == GameMap.BIRCH_PLANKS
+                || blockType == GameMap.CRAFTING_TABLE)) return speed;
+
+        if (isPickaxe && (blockType == GameMap.STONE || blockType == GameMap.COBBLESTONE
+                || blockType == GameMap.OBSIDIAN || blockType == GameMap.FURNACE
+                || blockType == GameMap.COAL_ORE
                 || blockType == GameMap.COPPER_ORE || blockType == GameMap.IRON_ORE
                 || blockType == GameMap.GOLD_ORE || blockType == GameMap.DIAMOND_ORE
                 || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE
@@ -1228,7 +1414,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.DEEPSLATE_GOLD_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE)) return speed;
 
         if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK
-                || blockType == GameMap.SAND || blockType == GameMap.SNOW)) return speed;
+                || blockType == GameMap.SAND || blockType == GameMap.SNOW
+                || blockType == GameMap.FARMLAND || blockType == GameMap.FARMLAND_WET
+                || blockType == GameMap.DIRT_PATH)) return speed;
 
         return 1;
     }
@@ -1243,6 +1431,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //按材质给挖掘倍数，跟原版一致：木 2、石 4、铁 6、钻 8、金 12
     private int toolSpeedOf(int type) {
+        //剪刀专门剪树叶，给个高倍率
+        if (type == GameMap.SHEARS) return 15;
+
         if (isKind(type, GameMap.wooden_pickaxe, GameMap.wooden_axe, GameMap.wooden_shovel,
                 GameMap.wooden_sword)) return 2;
 
@@ -1368,15 +1559,29 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //吃苹果：饱食度和饱和度一起加，饱和度不超过饱食度
-    private void eatApple() {
+    //吃的东西：苹果四点，面包五点
+    private void eatFood() {
         ItemStack hand = hotbar[selectedSlot];
-        if (hand == null || hand.type != GameMap.APPLE) return;
+        if (hand == null) return;
+
+        int restore;
+        double sat;
+
+        if (hand.type == GameMap.APPLE) {
+            restore = 4;
+            sat = 2.4;
+        } else if (hand.type == GameMap.BREAD) {
+            restore = 5;
+            sat = 6.0;
+        } else {
+            return;
+        }
 
         //饱食度满了就吃不下了
         if (hg >= maxHg) return;
 
-        hg = Math.min(maxHg, hg + 4);
-        saturation = Math.min(hg, saturation + 2.4);
+        hg = Math.min(maxHg, hg + restore);
+        saturation = Math.min(hg, saturation + sat);
 
         hand.count--;
         if (hand.count <= 0) hotbar[selectedSlot] = null;
@@ -1390,12 +1595,26 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.GOLD_ORE || blockType == GameMap.DEEPSLATE_GOLD_ORE) return GameMap.RAW_GOLD;
         if (blockType == GameMap.DIAMOND_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE) return GameMap.DIAMOND;
 
+        //石头挖了给圆石，圆石自己掉自己
+        if (blockType == GameMap.STONE) return GameMap.COBBLESTONE;
+
+        //耕地和土径挖了都是泥土
+        if (blockType == GameMap.FARMLAND || blockType == GameMap.FARMLAND_WET
+                || blockType == GameMap.DIRT_PATH) return GameMap.DIRT;
+
         //草方块挖了给泥土，跟原版一样
         if (blockType == GameMap.GRASS_BLOCK) return GameMap.DIRT;
         if (blockType == GameMap.TORCH) return GameMap.TORCH;
 
+        //植物和小麦不算方块，掉落单独处理
+        if (BlockRenderer.isPlant(blockType) || blockType == GameMap.WHEAT) return -1;
+
+        //树苗种下去是方块，挖回来统一成物品，才叠得起来
+        if (blockType == GameMap.SAPLING_BLOCK) return GameMap.SAPLING;
+        if (blockType == GameMap.BIRCH_SAPLING_BLOCK) return GameMap.BIRCH_SAPLING;
+
         //树叶挖了不给，石头和别的方块掉自己
-        if (blockType == GameMap.LEAVES) return -1;
+        if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) return -1;
 
         return blockType;
     }
@@ -1404,6 +1623,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int requiredPickaxe(int blockType) {
         if (blockType == GameMap.STONE || blockType == GameMap.COAL_ORE || blockType == GameMap.FURNACE
                 || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE) return 1;
+
+        if (blockType == GameMap.OBSIDIAN) return 4;
 
         if (blockType == GameMap.COPPER_ORE || blockType == GameMap.IRON_ORE
                 || blockType == GameMap.DEEPSLATE_COPPER_ORE || blockType == GameMap.DEEPSLATE_IRON_ORE) return 2;
@@ -1500,10 +1721,26 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 useToolOnce();
 
-                //树叶有 5% 概率掉苹果
-                if (brokenType == GameMap.LEAVES && Math.random() < 0.05) {
-                    spawnDroppedItem(GameMap.APPLE, 1, currentGridX, currentGridY);
+                //挖碎了就崩几块碎屑
+                spawnBlockParticles(brokenType, currentGridX, currentGridY);
+
+                //草和蕨的掉落单独算
+                if (BlockRenderer.isPlant(brokenType)) {
+                    dropPlantLoot(brokenType, currentGridX, currentGridY);
                 }
+
+                //小麦：熟了给一个麦子加一到三个种子，没熟只给一个种子
+                if (brokenType == GameMap.WHEAT) {
+                    dropWheatLoot(currentGridX, currentGridY);
+                }
+
+                //树叶的掉落单独算
+                if (brokenType == GameMap.LEAVES || brokenType == GameMap.BIRCH_LEAVES) {
+                    dropLeavesLoot(brokenType, currentGridX, currentGridY);
+                }
+
+                //不管拆掉什么，附近悬空的沙子都得塌
+                checkFloatingSand(currentGridX, currentGridY, 8);
 
                 //拆的是熔炉就把里面的东西全吐出来
                 if (brokenType == GameMap.FURNACE) {
@@ -1530,6 +1767,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //编号在方块区间里才能放到地上
     private boolean isBlock(ItemStack currentItem) {
+        //树苗是物品，但能当方块种下去
+        if (currentItem.type == GameMap.SAPLING) return true;
+        if (currentItem.type == GameMap.BIRCH_SAPLING) return true;
+
         return GameMap.isBlockType(currentItem.type);
     }
 
@@ -1546,17 +1787,74 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             ItemStack currentItem = hotbar[selectedSlot];
             if (currentItem == null || currentItem.count <= 0) return;
 
-            if (!isBlock(currentItem)) return;
+            //锄头整成耕地，铲子压成土径
+            int groundType = gameMap.getBlock(gridX, gridY, currentLayer);
+
+            boolean soil = groundType == GameMap.DIRT || groundType == GameMap.GRASS_BLOCK;
+
+            if (soil && isHoe(currentItem.type)) {
+                gameMap.setBlock(gridX, gridY, currentLayer, GameMap.FARMLAND);
+
+                useToolOnce();
+
+                swinging = true;
+                swingTime = 0;
+                return;
+            }
+
+            if (soil && isShovel(currentItem.type)) {
+                gameMap.setBlock(gridX, gridY, currentLayer, GameMap.DIRT_PATH);
+
+                useToolOnce();
+
+                swinging = true;
+                swingTime = 0;
+                return;
+            }
 
             int here = gameMap.getBlock(gridX, gridY, currentLayer);
+
+            //种子只能点在耕地上，种子是物品不是方块，得放在 isBlock 判断之前
+            if (currentItem.type == GameMap.WHEAT_SEEDS) {
+                int ground = gameMap.getBlock(gridX, gridY + 1, currentLayer);
+
+                if (ground != GameMap.FARMLAND && ground != GameMap.FARMLAND_WET) return;
+
+                if (here != GameMap.AIR) return;
+
+                gameMap.plantWheat(gridX, gridY, currentLayer);
+
+                currentItem.count--;
+                if (currentItem.count <= 0) hotbar[selectedSlot] = null;
+
+                swinging = true;
+                swingTime = 0;
+                return;
+            }
+
+            if (!isBlock(currentItem)) return;
+
+            //草和蕨只能种在泥土或草方块上
+            if (BlockRenderer.isPlant(currentItem.type)) {
+                int below = gameMap.getBlock(gridX, gridY + 1, currentLayer);
+
+                if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) return;
+            }
+
+            //树苗只能种在泥土或草方块上
+            if (currentItem.type == GameMap.SAPLING || currentItem.type == GameMap.BIRCH_SAPLING) {
+                int below = gameMap.getBlock(gridX, gridY + 1, currentLayer);
+
+                if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) return;
+            }
 
             //火把要么底下有东西托着，要么背后（背景层）有方块可以插
             if (currentItem.type == GameMap.TORCH
                     && !hasSupportBelow(gridX, gridY)
                     && !hasBackgroundBlock(gridX, gridY)) return;
 
-            //空气能放；水里也能放，顶掉那格水
-            if (here == GameMap.AIR || here == GameMap.WATER) {
+            //空气能放；水和岩浆也能放，直接顶掉那格流体
+            if (here == GameMap.AIR || here == GameMap.WATER || here == GameMap.LAVA) {
 
                 //火把没有碰撞体积，可以插在自己脚底下
                 if (currentLayer == 0 && currentItem.type != GameMap.TORCH) {
@@ -1569,13 +1867,21 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         return;
                     }
                 }
-                gameMap.setBlock(gridX, gridY, currentLayer, currentItem.type);
+                int placeType = currentItem.type;
+
+                if (currentItem.type == GameMap.SAPLING) placeType = GameMap.SAPLING_BLOCK;
+                if (currentItem.type == GameMap.BIRCH_SAPLING) placeType = GameMap.BIRCH_SAPLING_BLOCK;
+
+                gameMap.setBlock(gridX, gridY, currentLayer, placeType);
                 hotbar[selectedSlot].count--;
                 if (hotbar[selectedSlot].count <= 0) hotbar[selectedSlot] = null;
 
                 //放下去也挥一下手
                 swinging = true;
                 swingTime = 0;
+
+                //空中放沙子会直接往下掉
+                checkSandAt(gridX, gridY);
             }
         }
     }
@@ -1599,6 +1905,237 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         spawnDroppedItem(stack.type, stack.count, gridX, gridY);
     }
 
+    //小麦：熟了掉一个麦子加一到三个种子，没熟只掉一个种子
+    private void dropWheatLoot(int gridX, int gridY) {
+        int stage = gameMap.getCropStage(gridX, gridY, currentLayer);
+
+        if (stage >= 7) {
+            spawnDroppedItem(GameMap.WHEAT_ITEM, 1, gridX, gridY);
+            spawnDroppedItem(GameMap.WHEAT_SEEDS, 1 + random.nextInt(3), gridX, gridY);
+        } else {
+            spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, gridX, gridY);
+        }
+    }
+
+    //草和蕨：拿剪刀整株收走，否则一成半的机会掉小麦种子
+    private void dropPlantLoot(int plantType, int gridX, int gridY) {
+        //花永远掉自己，不掉种子
+        if (plantType >= GameMap.DANDELION && plantType <= GameMap.LILY_OF_THE_VALLEY) {
+            spawnDroppedItem(plantType, 1, gridX, gridY);
+            return;
+        }
+
+        ItemStack hand = hotbar[selectedSlot];
+
+        if (hand != null && hand.type == GameMap.SHEARS) {
+            spawnDroppedItem(plantType, 1, gridX, gridY);
+            return;
+        }
+
+        if (Math.random() < 0.125) {
+            spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, gridX, gridY);
+        }
+    }
+
+    //树叶的掉落：树苗 5%、木棍 2%、苹果 0.5%，拿剪刀就直接掉树叶
+    private void dropLeavesLoot(int leafType, int gridX, int gridY) {
+        ItemStack hand = hotbar[selectedSlot];
+
+        boolean birch = leafType == GameMap.BIRCH_LEAVES;
+
+        if (hand != null && hand.type == GameMap.SHEARS) {
+            spawnDroppedItem(leafType, 1, gridX, gridY);
+            return;
+        }
+
+        //白桦掉白桦树苗，不掉苹果
+        if (Math.random() < 0.05) {
+            spawnDroppedItem(birch ? GameMap.BIRCH_SAPLING : GameMap.SAPLING, 1, gridX, gridY);
+        }
+
+        if (Math.random() < 0.02) {
+            spawnDroppedItem(GameMap.stick, 1, gridX, gridY);
+        }
+
+        if (!birch && Math.random() < 0.005) {
+            spawnDroppedItem(GameMap.APPLE, 1, gridX, gridY);
+        }
+    }
+
+    //东西烧了，冒几缕黑烟
+    private void spawnSmokeParticles(int gridX, int gridY) {
+        for (int i = 0; i < 8; i++) {
+            double px = gridX + 0.2 + Math.random() * 0.6;
+            double py = gridY + 0.2 + Math.random() * 0.6;
+
+            Particle p = new Particle(px, py,
+                    (Math.random() - 0.5) * 0.015,
+                    -0.01 - Math.random() * 0.02,
+                    18 + (int) (Math.random() * 14),
+                    new java.awt.Color(60, 60, 60),
+                    6);
+
+            p.star = true;
+            p.gravity = false;
+
+            particles.add(p);
+        }
+    }
+
+    //方块碎了，从贴图上抠几块小碎片崩出去
+    private void spawnBlockParticles(int blockType, int gridX, int gridY) {
+        BufferedImage[] imgs = Textures.BLOCK_IMAGES.get(blockType);
+        if (imgs == null || imgs[0] == null) return;
+
+        BufferedImage tex = imgs[0];
+
+        for (int i = 0; i < 8; i++) {
+            //随机抠一块 4×4，位置也随机
+            int cut = Math.max(2, tex.getWidth() / 4);
+            int sx = (int) (Math.random() * Math.max(1, tex.getWidth() - cut));
+            int sy = (int) (Math.random() * Math.max(1, tex.getHeight() - cut));
+
+            BufferedImage chip = tex.getSubimage(sx, sy, cut, cut);
+
+            double px = gridX + 0.2 + Math.random() * 0.6;
+            double py = gridY + 0.2 + Math.random() * 0.6;
+
+            //往外崩，带一点向上的初速
+            double vx = (Math.random() - 0.5) * 0.09;
+            double vy = -0.03 - Math.random() * 0.05;
+
+            Particle p = new Particle(px, py, vx, vy, 12 + (int) (Math.random() * 8),
+                    java.awt.Color.WHITE, blockSize / 8);
+
+            p.image = chip;
+
+            particles.add(p);
+        }
+    }
+
+    //撒骨粉的时候，从那一格里蹦出一把绿色小点
+    private void spawnBoneMealParticles(int gridX, int gridY) {
+        java.awt.Color[] palette = {
+                new java.awt.Color(120, 200, 90),
+                new java.awt.Color(90, 170, 70),
+                new java.awt.Color(200, 240, 180)
+        };
+
+        for (int i = 0; i < 12; i++) {
+            double px = gridX + 0.15 + Math.random() * 0.7;
+            double py = gridY + 0.15 + Math.random() * 0.7;
+
+            //慢慢往上飘，几乎没横向速度
+            double vx = (Math.random() - 0.5) * 0.012;
+            double vy = -0.008 - Math.random() * 0.012;
+
+            java.awt.Color c = palette[(int) (Math.random() * palette.length)];
+
+            Particle p = new Particle(px, py, vx, vy, 16 + (int) (Math.random() * 12), c, 5);
+            p.star = true;
+            p.gravity = false;
+
+            particles.add(p);
+        }
+    }
+
+    //粒子往下落一点，慢慢淡出
+    private void updateParticles(double deltaTime) {
+        for (int i = particles.size() - 1; i >= 0; i--) {
+            Particle p = particles.get(i);
+
+            if (p.gravity) p.vy += PARTICLE_GRAVITY * deltaTime;
+
+            //碎屑也得讲道理，别穿墙
+            double nextX = p.x + p.vx * deltaTime;
+            double nextY = p.y + p.vy * deltaTime;
+
+            if (isSolid((int) Math.floor(nextX), (int) Math.floor(p.y))) {
+                nextX = p.x;
+                p.vx = -p.vx * 0.3;
+            }
+
+            if (isSolid((int) Math.floor(p.x), (int) Math.floor(nextY))) {
+                nextY = p.y;
+                p.vy = -p.vy * 0.3;
+
+                //慢下来就别再弹了
+                if (Math.abs(p.vy) < 0.01) p.vy = 0;
+            }
+
+            p.x = nextX;
+            p.y = nextY;
+
+            if (--p.life <= 0) particles.remove(i);
+        }
+    }
+
+    //单独看一格：是沙子且下面是空，就让它掉
+    private void checkSandAt(int x, int y) {
+        if (!isValidGrid(x, y)) return;
+        if (gameMap.getBlock(x, y, 0) != GameMap.SAND) return;
+        if (y + 1 >= mapHeigh) return;
+        if (gameMap.getBlock(x, y + 1, 0) != GameMap.AIR) return;
+
+        gameMap.setBlock(x, y, 0, GameMap.AIR);
+        fallingSands.add(new FallingSand(x, y));
+    }
+
+    //玩家附近有没有悬空的沙子，有就让它掉
+    private void checkFloatingSand(int centerX, int centerY, int radius) {
+        //先从上往下扫，掉下来的才能接着判下面那块
+        for (int y = centerY + radius; y >= centerY - radius; y--) {
+            for (int x = centerX - radius; x <= centerX + radius; x++) {
+                if (!isValidGrid(x, y)) continue;
+                if (gameMap.getBlock(x, y, 0) != GameMap.SAND) continue;
+                if (y + 1 >= mapHeigh) continue;
+
+                //下面是空气才叫悬空
+                if (gameMap.getBlock(x, y + 1, 0) != GameMap.AIR) continue;
+
+                gameMap.setBlock(x, y, 0, GameMap.AIR);
+                fallingSands.add(new FallingSand(x, y));
+            }
+        }
+    }
+
+    //下坠的沙子落地就变回方块
+    private void updateFallingSand(double deltaTime) {
+        for (int i = fallingSands.size() - 1; i >= 0; i--) {
+            FallingSand s = fallingSands.get(i);
+
+            //先愣一下，再开始加速
+            if (s.delay > 0) {
+                s.delay -= deltaTime * 0.016;
+                continue;
+            }
+
+            s.velocityY += SAND_GRAVITY * deltaTime;
+            if (s.velocityY > SAND_MAX_SPEED) s.velocityY = SAND_MAX_SPEED;
+
+            double nextY = s.y + s.velocityY * deltaTime;
+
+            int cellX = (int) Math.floor(s.x);
+
+            //贴图占 [y, y+1)，所以看 y+1 那格有没有东西
+            int belowY = (int) Math.floor(nextY) + 1;
+            boolean solidBelow = belowY >= mapHeigh || isSolid(cellX, belowY);
+
+            if (!solidBelow) {
+                s.y = nextY;
+                continue;
+            }
+
+            //落点正好压在方块上沿，别插进地里再被拉回来
+            int landY = belowY - 1;
+
+            if (isValidGrid(cellX, landY) && gameMap.getBlock(cellX, landY, 0) == GameMap.AIR) {
+                gameMap.setBlock(cellX, landY, 0, GameMap.SAND);
+            }
+
+            fallingSands.remove(i);
+        }
+    }
     //在某一格掉一份东西出来
     private void spawnDroppedItem(int type, int count, int gridX, int gridY) {
         drops.add(new DroppedItem(gridX + 0.25, gridY + 0.1, type, count));
@@ -1610,8 +2147,44 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             DroppedItem d = drops.get(i);
             d.age++;
 
-            //往下掉，落到方块顶上就停
-            d.velocityY += DROP_GRAVITY * deltaTime;
+            int fluidX = (int) Math.floor(d.x);
+            int fluidY = (int) Math.floor(d.y + 0.2);
+
+            boolean inWater = gameMap.getBlock(fluidX, fluidY, 0) == GameMap.WATER;
+
+            if (inWater) {
+                //水里会浮，顺着水流方向漂
+                d.velocityY -= DROP_GRAVITY * deltaTime * 1.6;
+                if (d.velocityY < -0.03) d.velocityY = -0.03;
+
+                int here = gameMap.getFluidLevel(fluidX, fluidY, 0);
+                int leftLevel = gameMap.getFluidLevel(fluidX - 1, fluidY, 0);
+                int rightLevel = gameMap.getFluidLevel(fluidX + 1, fluidY, 0);
+
+                //水往等级高的那边流，东西也跟着漂
+                if (leftLevel > here || rightLevel > here) {
+                    double push = 0.012 * deltaTime;
+                    d.x += (rightLevel > leftLevel) ? push : -push;
+                }
+            } else {
+                //往下掉，落到方块顶上就停
+                d.velocityY += DROP_GRAVITY * deltaTime;
+            }
+
+            //扔出去的横向速度，撞墙就停
+            if (d.velocityX != 0) {
+                double nextX = d.x + d.velocityX * deltaTime;
+                int edgeX = (int) Math.floor(nextX + (d.velocityX > 0 ? 0.3 : 0.2));
+
+                if (!isSolid(edgeX, (int) Math.floor(d.y + 0.2))) {
+                    d.x = nextX;
+                } else {
+                    d.velocityX = 0;
+                }
+
+                d.velocityX *= 0.97;
+                if (Math.abs(d.velocityX) < 0.002) d.velocityX = 0;
+            }
 
             double nextY = d.y + d.velocityY * deltaTime;
             int cellX = (int) Math.floor(d.x);
@@ -1622,6 +2195,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 d.velocityY = 0;
             } else {
                 d.y = nextY;
+            }
+
+            //掉进岩浆就烧了，顺手冒点烟
+            int dropX = (int) Math.floor(d.x);
+            int dropY = (int) Math.floor(d.y + 0.2);
+
+            if (gameMap.getBlock(dropX, dropY, 0) == GameMap.LAVA) {
+                spawnSmokeParticles(dropX, dropY);
+                drops.remove(i);
+                continue;
+            }
+
+            //刚扔出去的那份要等半秒才捡得回来
+            if (d.pickupDelay > 0) {
+                d.pickupDelay--;
+                continue;
             }
 
             //离玩家够近就尝试收进背包
@@ -1675,6 +2264,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //原木烧成木炭
         if (type == GameMap.WOOD) return GameMap.CHARCOAL;
+
+        //圆石烧成石头
+        if (type == GameMap.COBBLESTONE) return GameMap.STONE;
 
         return -1;
     }
@@ -1921,10 +2513,49 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return false;
     }
 
-    //拆掉方块之后看一眼那根火把还站不站得住
+    //拆掉方块之后看一眼上面的火把、树苗还站不站得住
     private void checkTorchSupport(int gridX, int gridY) {
         if (!isValidGrid(gridX, gridY)) return;
-        if (gameMap.getBlock(gridX, gridY, 0) != GameMap.TORCH) return;
+
+        int above = gameMap.getBlock(gridX, gridY, 0);
+
+        //树苗只看底下有没有土
+        if (above == GameMap.WHEAT) {
+            int below = gameMap.getBlock(gridX, gridY + 1, 0);
+
+            if (below != GameMap.FARMLAND && below != GameMap.FARMLAND_WET) {
+                gameMap.setBlock(gridX, gridY, 0, GameMap.AIR);
+                spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, gridX, gridY);
+            }
+            return;
+        }
+
+        if (BlockRenderer.isPlant(above)) {
+            int below = gameMap.getBlock(gridX, gridY + 1, 0);
+
+            if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) {
+                gameMap.setBlock(gridX, gridY, 0, GameMap.AIR);
+                spawnDroppedItem(above, 1, gridX, gridY);
+            }
+            return;
+        }
+
+        if (above == GameMap.SAPLING_BLOCK || above == GameMap.BIRCH_SAPLING_BLOCK) {
+            int below = gameMap.getBlock(gridX, gridY + 1, 0);
+
+            if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) {
+                gameMap.setBlock(gridX, gridY, 0, GameMap.AIR);
+
+                int item = above == GameMap.BIRCH_SAPLING_BLOCK
+                        ? GameMap.BIRCH_SAPLING
+                        : GameMap.SAPLING;
+
+                spawnDroppedItem(item, 1, gridX, gridY);
+            }
+            return;
+        }
+
+        if (above != GameMap.TORCH) return;
 
         if (hasSupportBelow(gridX, gridY) || hasBackgroundBlock(gridX, gridY)) return;
 
@@ -1965,13 +2596,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (right && !left) facingLeft = false;
         }
 
-        //水里泡着：移速减半、慢慢下沉
+        //水里泡着：移速减半、慢慢下沉；岩浆里更黏，只剩三成
         boolean inWater = isInWater();
+        boolean inLava = standingIn(GameMap.LAVA);
         inWaterState = inWater;
 
         //跑起来乘 1.6，潜行只有四成速度
         double moveSpeed = speed;
-        if (inWater) moveSpeed *= 0.5;
+        if (inLava) moveSpeed *= 0.3;
+        else if (inWater) moveSpeed *= 0.5;
         else if (sneaking) moveSpeed *= 0.4;
         else if (sprinting) moveSpeed *= 1.6;
 
@@ -2025,6 +2658,31 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             velocityY += GRAVITY * deltaTime;
         }
 
+        //水流会推人：顺流慢悠悠地漂，逆流能走但明显发沉
+        if (inWater) {
+            int flowX = (int) Math.floor(playerX + 0.25);
+            int flowY = (int) Math.floor(playerY - 0.4);
+
+            int here = gameMap.getFluidLevel(flowX, flowY, 0);
+            int leftLevel = gameMap.getFluidLevel(flowX - 1, flowY, 0);
+            int rightLevel = gameMap.getFluidLevel(flowX + 1, flowY, 0);
+
+            if (leftLevel > here || rightLevel > here) {
+                boolean toRight = rightLevel > leftLevel;
+
+                //比走路慢得多，逆流还能顶住
+                double push = 0.022 * deltaTime;
+                double nextX = playerX + (toRight ? push : -push);
+
+                int edgeX = toRight
+                        ? (int) Math.floor(nextX + 0.49)
+                        : (int) Math.floor(nextX);
+
+                if (!isSolid(edgeX, bodyGridY) && !isSolid(edgeX, headGridY)) {
+                    playerX = nextX;
+                }
+            }
+        }
         double nextY = playerY + velocityY * deltaTime;
 
         if (velocityY < 0) {
@@ -2084,6 +2742,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         double screenGridWidth = getWidth() / (double) blockSize;
         double screenGridHeight = getHeight() / (double) blockSize;
 
+        //刚进游戏或者刚重生，镜头一步到位
+        if (!cameraSnapped && getWidth() > 0) {
+            cameraSnapped = true;
+
+            double snapX = playerX - screenGridWidth / 2.0;
+            double snapY = playerY - screenGridHeight / 2.0;
+
+            double maxX = mapWidth - screenGridWidth;
+            double maxY = mapHeigh - screenGridHeight;
+
+            if (snapX < 0) snapX = 0;
+            if (snapY < 0) snapY = 0;
+            if (snapX > maxX) snapX = Math.max(0, maxX);
+            if (snapY > maxY) snapY = Math.max(0, maxY);
+
+            cameraX = snapX;
+            cameraY = snapY;
+        }
+
         double targetCameraX = playerX - screenGridWidth / 2.0;
         double targetCameraY = playerY - screenGridHeight / 2.0;
 
@@ -2102,6 +2779,52 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (cameraY < 0) cameraY = 0;
         if (cameraX > maxCameraX) cameraX = maxCameraX;
         if (cameraY > maxCameraY) cameraY = maxCameraY;
+    }
+
+    //岩浆里每半秒四滴，出来还烧十五秒
+    private void updateLavaDamage(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+
+        boolean inLava = standingIn(GameMap.LAVA);
+        boolean inWater = standingIn(GameMap.WATER);
+
+        //进水就灭火
+        if (inWater) burnSeconds = 0;
+
+        if (inLava) {
+            burnSeconds = 15;
+
+            lavaAccum += seconds;
+
+            while (lavaAccum >= 0.5) {
+                lavaAccum -= 0.5;
+                hurt(4);
+            }
+        } else {
+            lavaAccum = 0;
+        }
+
+        if (burnSeconds > 0) {
+            burnSeconds -= seconds;
+            fireFrame += seconds * 8;
+
+            burnAccum += seconds;
+
+            while (burnAccum >= 1.0) {
+                burnAccum -= 1.0;
+                hurt(1);
+            }
+        } else {
+            burnAccum = 0;
+        }
+    }
+
+    //人站的地方是不是这种方块
+    private boolean standingIn(int type) {
+        int gx = (int) Math.floor(playerX + 0.25);
+        int gy = (int) Math.floor(playerY - 0.4);
+
+        return gameMap.getBlock(gx, gy, 0) == type;
     }
 
     //掉血，掉到 0 先停住，死亡还没做
@@ -2123,6 +2846,33 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             gameMap.tickWater((int) playerX, (int) playerY, WATER_RADIUS);
         }
 
+        //被水冲掉、被耕地拖累毁掉的东西，都在这里变成掉落物
+        for (int[] washed : gameMap.takeWashedItems()) {
+            int type = washed[2];
+
+            if (type == GameMap.WHEAT) {
+                //麦子按阶段给东西，第四个元素记着阶段
+                int stage = washed.length > 3 ? washed[3] : 0;
+
+                if (stage >= 7) {
+                    spawnDroppedItem(GameMap.WHEAT_ITEM, 1, washed[0], washed[1]);
+                    spawnDroppedItem(GameMap.WHEAT_SEEDS, 1 + random.nextInt(3), washed[0], washed[1]);
+                } else {
+                    spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, washed[0], washed[1]);
+                }
+                continue;
+            }
+
+            spawnDroppedItem(type, 1, washed[0], washed[1]);
+        }
+
+        //岩浆比水慢得多，三倍间隔
+        lavaTick++;
+        if (lavaTick >= 30) {
+            lavaTick = 0;
+            gameMap.tickLava((int) playerX, (int) playerY, WATER_RADIUS);
+        }
+
         //手里拿着火把就照亮周围，跟世界里放的火把一个亮度
         ItemStack lightHand = hotbar[selectedSlot];
 
@@ -2132,14 +2882,30 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             gameMap.setHeldLight(-1, -1, 0);
         }
 
-        //方块动过就把光照重算一次
-        gameMap.refreshLightIfDirty();
+        //走出一段距离，光照窗口跟着挪，不然新地方是黑的
+        if (Math.abs(playerX - lightAnchorX) >= 6 || Math.abs(playerY - lightAnchorY) >= 6) {
+            lightAnchorX = (int) playerX;
+            lightAnchorY = (int) playerY;
+
+            gameMap.markLightDirty();
+        }
+
+        //方块动过、或者窗口挪了，就把光照重算一次
+        gameMap.refreshLightIfDirty((int) playerX, (int) playerY);
 
         //随机刻：在玩家周围抽查，草的蔓延和枯萎都走这里
         grassTick++;
-        if (grassTick >= 2) {
+        if (grassTick >= 3) {
             grassTick = 0;
             gameMap.randomTick((int) playerX, (int) playerY, GRASS_RADIUS, GRASS_SAMPLES, random);
+
+            //枯掉的树叶按挖掘规则处理掉落
+            for (int[] leaf : gameMap.takeDecayedLeaves()) {
+                dropLeavesLoot(leaf[2], leaf[0], leaf[1]);
+
+                //叶子没了，压在它上面的沙子也要塌
+                checkFloatingSand(leaf[0], leaf[1], 4);
+            }
         }
 
         //背包开着的时候世界照跑，只是不挖不放
@@ -2161,6 +2927,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         playerMove(deltaTime);
         updateHunger(deltaTime);
+
+        //岩浆烫伤和着火
+        updateLavaDamage(deltaTime);
 
         //熔炉：关着界面也照烧
         updateFurnaces(deltaTime * 0.016);
@@ -2191,6 +2960,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         } else {
             walkPhase = 0;
         }
+
+        //粒子飞一会儿就没了
+        updateParticles(deltaTime);
+
+        //沙子往下掉，落到底就变回方块
+        updateFallingSand(deltaTime);
 
         //掉落物下落和拾取
         updateDroppedItems(deltaTime);
@@ -2231,6 +3006,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
             return;
         }
+        //Q 丢当前物品，按住 Shift 丢一整组
+        if (key == KeyEvent.VK_Q) {
+            throwSelected(e.isShiftDown());
+            return;
+        }
+
         //按住不放会被系统一直送 keyPressed，只有真按下那一次才算
         if (key == KeyEvent.VK_A && !left) {
             left = true;
@@ -2357,8 +3138,43 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         } else if (mouse == MouseEvent.BUTTON3) {
             //手里是苹果就吃掉，别拿去放
             ItemStack handItem = hotbar[selectedSlot];
-            if (handItem != null && handItem.type == GameMap.APPLE) {
-                eatApple();
+            if (handItem != null && (handItem.type == GameMap.APPLE || handItem.type == GameMap.BREAD)) {
+                eatFood();
+                return;
+            }
+
+            //拿骨粉对着树苗、土或者草方块点，都能催
+            ItemStack meal = hotbar[selectedSlot];
+            int mealX = getGridX(mouseX);
+            int mealY = getGridY(mouseY);
+
+            boolean mealUsed = false;
+
+            if (meal != null && meal.type == GameMap.BONE_MEAL
+                    && isValidGrid(mealX, mealY) && isWithinReach(mealX, mealY)) {
+
+                mealUsed = gameMap.boneMealSapling(mealX, mealY, currentLayer, random)
+                        || gameMap.boneMealWheat(mealX, mealY, currentLayer, random)
+                        || gameMap.boneMealGround(mealX, mealY, currentLayer, random);
+
+                //点在土上方一格也认，鼠标压着草叶的时候很常见
+                if (!mealUsed) {
+                    for (int d = 1; d <= 2 && !mealUsed; d++) {
+                        mealUsed = gameMap.boneMealGround(mealX, mealY + d, currentLayer, random);
+                    }
+                }
+            }
+
+            if (mealUsed) {
+
+                meal.count--;
+                if (meal.count <= 0) hotbar[selectedSlot] = null;
+
+                //撒一把绿色的小粒子
+                spawnBoneMealParticles(mealX, mealY);
+
+                swinging = true;
+                swingTime = 0;
                 return;
             }
 

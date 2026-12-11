@@ -87,20 +87,115 @@ public final class BlockRenderer {
     }
 
     //叶子有镂空、水是半透明的，后面那层得一起画
+    //这些是一碰就碎的小植物
+    //小麦也算小植物：不挡光、能透出后层、没碰撞
+    public static boolean isCrop(int blockType) {
+        return blockType == GameMap.WHEAT;
+    }
+
+    public static boolean isPlant(int blockType) {
+        return blockType == GameMap.SHORT_GRASS || blockType == GameMap.TALL_GRASS
+                || blockType == GameMap.FERN || blockType == GameMap.LARGE_FERN
+                //花也走同一套：不挡光、能透出后层、没有碰撞
+                || (blockType >= GameMap.DANDELION && blockType <= GameMap.LILY_OF_THE_VALLEY)
+                || blockType == GameMap.WHEAT;
+    }
     public static boolean isSeeThrough(int blockType) {
-        return blockType == GameMap.LEAVES || blockType == GameMap.WATER
-                || blockType == GameMap.TORCH;
+        return blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES || blockType == GameMap.WATER
+                || isPlant(blockType)
+                || blockType == GameMap.LAVA
+                || blockType == GameMap.TORCH || blockType == GameMap.SAPLING_BLOCK
+                || blockType == GameMap.BIRCH_SAPLING_BLOCK;
     }
 
     public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
         if (blockType == GameMap.AIR) return;
 
         //这一趟只负责水，或者只负责除水以外的
-        if (waterOnly != (blockType == GameMap.WATER)) return;
+        boolean fluid = blockType == GameMap.WATER || blockType == GameMap.LAVA;
+        if (waterOnly != fluid) return;
 
         //世界坐标减摄像机偏移才是屏幕坐标
         int screenX = x * blockSize - offsetX;
         int screenY = y * blockSize - offsetY;
+
+        //岩浆跟水一个道理：按等级决定画多高，只有最上面那格才缩，源是满格
+        if (blockType == GameMap.LAVA) {
+            int level = map.getFluidLevel(x, y, layer);
+            boolean hasAbove = map.getBlock(x, y - 1, layer) == GameMap.LAVA;
+
+            int height = hasAbove || level >= 8
+                    ? blockSize
+                    : blockSize - level * blockSize / 8;
+
+            BufferedImage img = null;
+
+            if (Textures.LAVA_STILL_FRAMES != null && Textures.LAVA_STILL_FRAMES.length > 0) {
+                img = Textures.LAVA_STILL_FRAMES[0];
+            }
+
+            if (img != null) {
+                g.drawImage(img, screenX, screenY + (blockSize - height), blockSize, height, null);
+            }
+            return;
+        }
+
+        //小麦：按阶段换图，贴着格子下沿画
+        if (isCrop(blockType)) {
+            int stage = map.getCropStage(x, y, layer);
+
+            if (stage < 0) stage = 0;
+            if (stage > 7) stage = 7;
+
+            BufferedImage img = Textures.WHEAT_STAGES[stage];
+
+            if (img != null) {
+                int w = blockSize * 2 / 3;
+                g.drawImage(img, screenX + (blockSize - w) / 2, screenY + blockSize - blockSize, w, blockSize, null);
+            }
+            return;
+        }
+
+        //草和蕨：一碰就碎的小株，高的再叠一截顶
+        if (isPlant(blockType)) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (arr != null && arr[layer] != null) {
+                boolean tall = blockType == GameMap.TALL_GRASS || blockType == GameMap.LARGE_FERN;
+
+                int w = blockSize * 2 / 3;
+                int h = tall ? blockSize * 3 / 2 : blockSize * 2 / 3;
+
+                int px = screenX + (blockSize - w) / 2;
+
+                //上半截先画，下半截盖在上面
+                if (tall) {
+                    BufferedImage top = blockType == GameMap.TALL_GRASS
+                            ? Textures.TALL_GRASS_TOP
+                            : Textures.LARGE_FERN_TOP;
+
+                    if (top != null) {
+                        int half = h / 2;
+                        g.drawImage(top, px, screenY + blockSize - h, w, half, null);
+                    }
+                }
+
+                int bodyH = tall ? h * 3 / 4 : h;
+                g.drawImage(arr[layer], px, screenY + blockSize - bodyH, w, bodyH, null);
+            }
+            return;
+        }
+
+        //树苗也是一小株，贴着格子下沿画
+        if (blockType == GameMap.SAPLING_BLOCK || blockType == GameMap.BIRCH_SAPLING_BLOCK) {
+            BufferedImage[] sap = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (sap != null && sap[layer] != null) {
+                int w = blockSize * 2 / 3;
+                g.drawImage(sap[layer], screenX + (blockSize - w) / 2, screenY + blockSize - w, w, w, null);
+            }
+            return;
+        }
 
         //火把不铺满整格，只画中间一根，也不吃光照
         if (blockType == GameMap.TORCH) {
@@ -153,7 +248,7 @@ public final class BlockRenderer {
         BufferedImage[] imgs = Textures.BLOCK_IMAGES.get(blockType);
         if (imgs != null && imgs[imgLayer] != null) {
             //叶子每格换个朝向，不然整片一模一样
-            if (blockType == GameMap.LEAVES) {
+            if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
                 Textures.drawLeafTile(g, imgs[imgLayer], screenX, screenY, blockSize, x, y);
             } else if (imgs[imgLayer].getWidth() == blockSize) {
                 //贴图已经缩到格子大小，直接 1:1 贴，省掉每帧缩放
@@ -170,7 +265,7 @@ public final class BlockRenderer {
                 g.setColor(COLOR_PLANKS_BG);
                 g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
-            } else if (blockType == GameMap.LEAVES) {
+            } else if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
                 g.setColor(new Color(70, 130, 60, 190));
                 g.fillRect(screenX, screenY, blockSize, blockSize);
             } else {
@@ -290,7 +385,7 @@ public final class BlockRenderer {
             else if (layer == 2) return COLOR_WOOD_BG;
             else return COLOR_WOOD_FAR;
 
-        } else if (blockType == GameMap.LEAVES) {
+        } else if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
             if (layer == 0) return COLOR_LEAVES_FG;
             else if (layer == 1) return COLOR_LEAVES_MID;
             else if (layer == 2) return COLOR_LEAVES_BG;

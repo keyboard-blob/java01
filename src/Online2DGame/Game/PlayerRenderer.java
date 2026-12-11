@@ -125,8 +125,11 @@ public final class PlayerRenderer {
         //疾跑的时候手脚甩得更开，潜行的时候收着点
         double amountScale = sneaking ? 0.6 : 1;
 
-        double legAmount = (sprinting ? 57 : 26) * amountScale;
-        double armAmount = (sprinting ? 46 : 20) * amountScale;
+        //只有普通走路放大，疾跑和潜行保持原样
+        double walkBoost = (sprinting || sneaking) ? 1 : 1.45;
+
+        double legAmount = (sprinting ? 57 : 26) * amountScale * walkBoost;
+        double armAmount = (sprinting ? 46 : 20) * amountScale * walkBoost;
 
         double legSwing = moving ? Math.sin(walkPhase) * legAmount : 0;
         double armSwing = moving ? -Math.sin(walkPhase) * armAmount : 0;

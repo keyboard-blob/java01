@@ -7,6 +7,12 @@ public class DroppedItem {
     public double y;
     public double velocityY = 0;
 
+    //扔出去的时候带一点横向速度
+    public double velocityX = 0;
+
+    //还要等几帧才能被捡起来，只有扔出去的才设
+    public int pickupDelay = 0;
+
     public int type;
     public int count;
 

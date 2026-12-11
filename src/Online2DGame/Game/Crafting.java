@@ -20,9 +20,17 @@ public class Crafting {
 
     private static final Recipe[] RECIPES = {
             new Recipe(new String[]{"L"}, GameMap.PLANKS, 4, true),
+            new Recipe(new String[]{"W"}, GameMap.BIRCH_PLANKS, 4, true),
+            new Recipe(new String[]{"HHH"}, GameMap.BREAD, 1, false),
             new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
             new Recipe(new String[]{"RRR", "R R", "RRR"}, GameMap.FURNACE, 1, false),
             new Recipe(new String[]{"C", "S"}, GameMap.TORCH, 4, false),
+            new Recipe(new String[]{"PP", " S", " S"}, GameMap.wooden_hoe, 1, false),
+            new Recipe(new String[]{"RR", " S", " S"}, GameMap.stone_hoe, 1, false),
+            new Recipe(new String[]{"UU", " S", " S"}, GameMap.copper_hoe, 1, false),
+            new Recipe(new String[]{"II", " S", " S"}, GameMap.iron_hoe, 1, false),
+            new Recipe(new String[]{"GG", " S", " S"}, GameMap.gold_hoe, 1, false),
+            new Recipe(new String[]{"DD", " S", " S"}, GameMap.diamond_hoe, 1, false),
             new Recipe(new String[]{"P", "P"}, GameMap.stick, 4, false),
 
             new Recipe(new String[]{"PPP", " S ", " S "}, GameMap.wooden_pickaxe, 1, false),
@@ -51,6 +59,28 @@ public class Crafting {
             new Recipe(new String[]{" G ", " G ", " S "}, GameMap.gold_sword, 1, false),
 
             new Recipe(new String[]{"DDD", " S ", " S "}, GameMap.diamond_pickaxe, 1, false),
+            new Recipe(new String[]{" I", "I "}, GameMap.SHEARS, 1, false),
+            new Recipe(new String[]{"I I", " I "}, GameMap.BUCKET, 1, false),
+            new Recipe(new String[]{"B"}, GameMap.BONE_MEAL, 3, true),
+            new Recipe(new String[]{"MMM", "MMM", "MMM"}, GameMap.BONE_BLOCK, 1, false),
+            new Recipe(new String[]{"K"}, GameMap.BONE_MEAL, 9, true),
+
+            new Recipe(new String[]{"III", "I I"}, GameMap.iron_helmet, 1, false),
+            new Recipe(new String[]{"I I", "III", "III"}, GameMap.iron_chestplate, 1, false),
+            new Recipe(new String[]{"III", "I I", "I I"}, GameMap.iron_leggings, 1, false),
+            new Recipe(new String[]{"I I", "I I"}, GameMap.iron_boots, 1, false),
+            new Recipe(new String[]{"GGG", "G G"}, GameMap.gold_helmet, 1, false),
+            new Recipe(new String[]{"G G", "GGG", "GGG"}, GameMap.gold_chestplate, 1, false),
+            new Recipe(new String[]{"GGG", "G G", "G G"}, GameMap.gold_leggings, 1, false),
+            new Recipe(new String[]{"G G", "G G"}, GameMap.gold_boots, 1, false),
+            new Recipe(new String[]{"DDD", "D D"}, GameMap.diamond_helmet, 1, false),
+            new Recipe(new String[]{"D D", "DDD", "DDD"}, GameMap.diamond_chestplate, 1, false),
+            new Recipe(new String[]{"DDD", "D D", "D D"}, GameMap.diamond_leggings, 1, false),
+            new Recipe(new String[]{"D D", "D D"}, GameMap.diamond_boots, 1, false),
+            new Recipe(new String[]{"UUU", "U U"}, GameMap.copper_helmet, 1, false),
+            new Recipe(new String[]{"U U", "UUU", "UUU"}, GameMap.copper_chestplate, 1, false),
+            new Recipe(new String[]{"UUU", "U U", "U U"}, GameMap.copper_leggings, 1, false),
+            new Recipe(new String[]{"U U", "U U"}, GameMap.copper_boots, 1, false),
             new Recipe(new String[]{"DD ", "DS ", " S "}, GameMap.diamond_axe, 1, false),
             new Recipe(new String[]{" D ", " S ", " S "}, GameMap.diamond_shovel, 1, false),
             new Recipe(new String[]{" D ", " D ", " S "}, GameMap.diamond_sword, 1, false),
@@ -96,15 +126,22 @@ public class Crafting {
 
     private static char symbol(int type) {
         if (type == GameMap.WOOD) return 'L';
-        if (type == GameMap.PLANKS) return 'P';
+        if (type == GameMap.PLANKS || type == GameMap.BIRCH_PLANKS) return 'P';
         if (type == GameMap.stick) return 'S';
         if (type == GameMap.COAL || type == GameMap.CHARCOAL) return 'C';
         if (type == GameMap.COPPER_INGOT) return 'U';
         if (type == GameMap.IRON_INGOT) return 'I';
         if (type == GameMap.GOLD_INGOT) return 'G';
         if (type == GameMap.DIAMOND) return 'D';
-        //板岩和石头在配方里当同一种材料
-        if (type == GameMap.STONE || type == GameMap.DEEPSLATE) return 'R';
+        if (type == GameMap.BIRCH_WOOD) return 'W';
+
+        if (type == GameMap.WHEAT_ITEM) return 'H';
+        if (type == GameMap.BONE) return 'B';
+        if (type == GameMap.BONE_MEAL) return 'M';
+        if (type == GameMap.BONE_BLOCK) return 'K';
+        //圆石、石头、板岩在配方里当同一种材料
+        if (type == GameMap.STONE || type == GameMap.COBBLESTONE
+                || type == GameMap.DEEPSLATE) return 'R';
         return '?';
     }
 
@@ -155,7 +192,8 @@ public class Crafting {
         char[][] out = new char[bottom - top + 1][right - left + 1];
         for (int y = top; y <= bottom; y++) {
             for (int x = left; x <= right; x++) {
-                out[y - top][x - left] = raw[y][x];
+                //行有长有短时，缺的那截按空格算，别让数组越界
+                out[y - top][x - left] = (x < raw[y].length) ? raw[y][x] : ' ';
             }
         }
         return out;

@@ -23,6 +23,27 @@ public final class Textures {
     //工具和材料的图标，快捷栏里画这些
     public static final Map<Integer, BufferedImage> ITEM_IMAGES = new HashMap<>();
 
+    //岩浆的两套动画帧，流动的和静止的
+    public static BufferedImage[] LAVA_STILL_FRAMES;
+    public static BufferedImage[] LAVA_FLOW_FRAMES;
+
+    //切帧之前的整条动图
+    private static BufferedImage LAVA_STILL_SHEET;
+    private static BufferedImage LAVA_FLOW_SHEET;
+
+    //小麦八个生长阶段
+    public static final BufferedImage[] WHEAT_STAGES = new BufferedImage[8];
+
+    //草和蕨的贴图是灰度的，原版靠群系染色
+    private static final Color PLANT_COLOR = new Color(160, 205, 125);
+
+    //高草和高蕨分上下两截，上面那截单独存
+    public static BufferedImage TALL_GRASS_TOP;
+    public static BufferedImage LARGE_FERN_TOP;
+
+    //两帧火，交替着闪
+    public static final BufferedImage[] FIRE = new BufferedImage[2];
+
     //状态栏图标：心、鸡腿、护甲，空的当底
     public static BufferedImage heartIcon;
     public static BufferedImage heartEmptyIcon;
@@ -78,7 +99,48 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.SNOW, layerImages(loadImage("res/blocks/snow.png")));
         BLOCK_IMAGES.put(GameMap.LAVA, layerImages(loadImage("res/blocks/lava_still.png")));
 
+        //原版这两张是竖着排的动画条，先存原图，缩放的时候再切
+        TALL_GRASS_TOP = tint(loadImage("res/blocks/tall_grass_top.png"), PLANT_COLOR);
+        LARGE_FERN_TOP = tint(loadImage("res/blocks/large_fern_top.png"), PLANT_COLOR);
+
+        LAVA_STILL_SHEET = loadImage("res/blocks/lava_still.png");
+        LAVA_FLOW_SHEET = loadImage("res/blocks/lava_flow.png");
+
         BLOCK_IMAGES.put(GameMap.TORCH, layerImages(loadImage("res/blocks/torch.png")));
+        BLOCK_IMAGES.put(GameMap.SAPLING_BLOCK, layerImages(loadImage("res/items/oak_sapling.png")));
+        BLOCK_IMAGES.put(GameMap.BONE_BLOCK, layerImages(loadImage("res/blocks/bone_block_side.png")));
+        BLOCK_IMAGES.put(GameMap.COBBLESTONE, layerImages(loadImage("res/blocks/cobblestone.png")));
+        BLOCK_IMAGES.put(GameMap.OBSIDIAN, layerImages(loadImage("res/blocks/obsidian.png")));
+        BLOCK_IMAGES.put(GameMap.BIRCH_WOOD, layerImages(loadImage("res/blocks/birch_log.png")));
+        BLOCK_IMAGES.put(GameMap.BIRCH_LEAVES, layerImages(tint(loadImage("res/blocks/birch_leaves.png"), new Color(110, 160, 80))));
+        BLOCK_IMAGES.put(GameMap.BIRCH_PLANKS, layerImages(loadImage("res/blocks/birch_planks.png")));
+        BLOCK_IMAGES.put(GameMap.BIRCH_SAPLING_BLOCK, layerImages(loadImage("res/blocks/birch_sapling.png")));
+        BLOCK_IMAGES.put(GameMap.FARMLAND, layerImages(loadImage("res/blocks/farmland_side_view.png")));
+        BLOCK_IMAGES.put(GameMap.DIRT_PATH, layerImages(loadImage("res/blocks/dirt_path_side.png")));
+        BLOCK_IMAGES.put(GameMap.FARMLAND_WET, layerImages(loadImage("res/blocks/farmland_wet_side.png")));
+        BLOCK_IMAGES.put(GameMap.SHORT_GRASS, layerImages(tint(loadImage("res/blocks/short_grass.png"), PLANT_COLOR)));
+        BLOCK_IMAGES.put(GameMap.TALL_GRASS, layerImages(tint(loadImage("res/blocks/tall_grass_bottom.png"), PLANT_COLOR)));
+        BLOCK_IMAGES.put(GameMap.FERN, layerImages(tint(loadImage("res/blocks/fern.png"), PLANT_COLOR)));
+        BLOCK_IMAGES.put(GameMap.LARGE_FERN, layerImages(tint(loadImage("res/blocks/large_fern_bottom.png"), PLANT_COLOR)));
+        for (int i = 0; i < 8; i++) {
+            WHEAT_STAGES[i] = brighten(loadImage("res/blocks/wheat_stage" + i + ".png"), 1.45);
+        }
+
+        BLOCK_IMAGES.put(GameMap.DANDELION, layerImages(loadImage("res/blocks/dandelion.png")));
+        BLOCK_IMAGES.put(GameMap.POPPY, layerImages(loadImage("res/blocks/poppy.png")));
+        BLOCK_IMAGES.put(GameMap.BLUE_ORCHID, layerImages(loadImage("res/blocks/blue_orchid.png")));
+        BLOCK_IMAGES.put(GameMap.ALLIUM, layerImages(loadImage("res/blocks/allium.png")));
+        BLOCK_IMAGES.put(GameMap.AZURE_BLUET, layerImages(loadImage("res/blocks/azure_bluet.png")));
+        BLOCK_IMAGES.put(GameMap.RED_TULIP, layerImages(loadImage("res/blocks/red_tulip.png")));
+        BLOCK_IMAGES.put(GameMap.ORANGE_TULIP, layerImages(loadImage("res/blocks/orange_tulip.png")));
+        BLOCK_IMAGES.put(GameMap.WHITE_TULIP, layerImages(loadImage("res/blocks/white_tulip.png")));
+        BLOCK_IMAGES.put(GameMap.PINK_TULIP, layerImages(loadImage("res/blocks/pink_tulip.png")));
+        BLOCK_IMAGES.put(GameMap.OXEYE_DAISY, layerImages(loadImage("res/blocks/oxeye_daisy.png")));
+        BLOCK_IMAGES.put(GameMap.CORNFLOWER, layerImages(loadImage("res/blocks/cornflower.png")));
+        BLOCK_IMAGES.put(GameMap.LILY_OF_THE_VALLEY, layerImages(loadImage("res/blocks/lily_of_the_valley.png")));
+        //着火的时候糊在人身上的火
+        FIRE[0] = loadImage("res/blocks/fire_0.png");
+        FIRE[1] = loadImage("res/blocks/fire_1.png");
 
         BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
@@ -104,6 +166,37 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.DIAMOND, loadImage("res/items/diamond.png"));
         ITEM_IMAGES.put(GameMap.CHARCOAL, loadImage("res/items/charcoal.png"));
         ITEM_IMAGES.put(GameMap.COPPER_INGOT, loadImage("res/items/copper_ingot.png"));
+        ITEM_IMAGES.put(GameMap.BONE, loadImage("res/items/bone.png"));
+        ITEM_IMAGES.put(GameMap.BIRCH_SAPLING, loadImage("res/blocks/birch_sapling.png"));
+        ITEM_IMAGES.put(GameMap.wooden_hoe, loadImage("res/items/wooden_hoe.png"));
+        ITEM_IMAGES.put(GameMap.stone_hoe, loadImage("res/items/stone_hoe.png"));
+        ITEM_IMAGES.put(GameMap.copper_hoe, loadImage("res/items/copper_hoe.png"));
+        ITEM_IMAGES.put(GameMap.iron_hoe, loadImage("res/items/iron_hoe.png"));
+        ITEM_IMAGES.put(GameMap.gold_hoe, loadImage("res/items/gold_hoe.png"));
+        ITEM_IMAGES.put(GameMap.diamond_hoe, loadImage("res/items/diamond_hoe.png"));
+        ITEM_IMAGES.put(GameMap.WHEAT_SEEDS, loadImage("res/items/wheat_seeds.png"));
+        ITEM_IMAGES.put(GameMap.WHEAT_ITEM, loadImage("res/items/wheat.png"));
+        ITEM_IMAGES.put(GameMap.BREAD, loadImage("res/items/bread.png"));
+        ITEM_IMAGES.put(GameMap.BONE_MEAL, loadImage("res/items/bone_meal.png"));
+        ITEM_IMAGES.put(GameMap.SHEARS, loadImage("res/items/shears.png"));
+        ITEM_IMAGES.put(GameMap.BUCKET, loadImage("res/items/bucket.png"));
+        ITEM_IMAGES.put(GameMap.SAPLING, loadImage("res/items/oak_sapling.png"));
+        ITEM_IMAGES.put(GameMap.copper_helmet, loadImage("res/items/copper_helmet.png"));
+        ITEM_IMAGES.put(GameMap.copper_chestplate, loadImage("res/items/copper_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.copper_leggings, loadImage("res/items/copper_leggings.png"));
+        ITEM_IMAGES.put(GameMap.copper_boots, loadImage("res/items/copper_boots.png"));
+        ITEM_IMAGES.put(GameMap.iron_helmet, loadImage("res/items/iron_helmet.png"));
+        ITEM_IMAGES.put(GameMap.iron_chestplate, loadImage("res/items/iron_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.iron_leggings, loadImage("res/items/iron_leggings.png"));
+        ITEM_IMAGES.put(GameMap.iron_boots, loadImage("res/items/iron_boots.png"));
+        ITEM_IMAGES.put(GameMap.gold_helmet, loadImage("res/items/gold_helmet.png"));
+        ITEM_IMAGES.put(GameMap.gold_chestplate, loadImage("res/items/gold_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.gold_leggings, loadImage("res/items/gold_leggings.png"));
+        ITEM_IMAGES.put(GameMap.gold_boots, loadImage("res/items/gold_boots.png"));
+        ITEM_IMAGES.put(GameMap.diamond_helmet, loadImage("res/items/diamond_helmet.png"));
+        ITEM_IMAGES.put(GameMap.diamond_chestplate, loadImage("res/items/diamond_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.diamond_leggings, loadImage("res/items/diamond_leggings.png"));
+        ITEM_IMAGES.put(GameMap.diamond_boots, loadImage("res/items/diamond_boots.png"));
         ITEM_IMAGES.put(GameMap.copper_pickaxe, loadImage("res/items/copper_pickaxe.png"));
         ITEM_IMAGES.put(GameMap.copper_axe, loadImage("res/items/copper_axe.png"));
         ITEM_IMAGES.put(GameMap.copper_shovel, loadImage("res/items/copper_shovel.png"));
@@ -168,8 +261,43 @@ public final class Textures {
         if (water != null) {
             BLOCK_IMAGES.put(GameMap.WATER, water);
         }
+
+        //岩浆的动画条在这里切成帧，尺寸跟格子对齐
+        for (int i = 0; i < 8; i++) {
+            if (WHEAT_STAGES[i] != null) WHEAT_STAGES[i] = scale(WHEAT_STAGES[i], size);
+        }
+
+        if (TALL_GRASS_TOP != null) TALL_GRASS_TOP = scale(TALL_GRASS_TOP, size);
+        if (LARGE_FERN_TOP != null) LARGE_FERN_TOP = scale(LARGE_FERN_TOP, size);
+
+        LAVA_STILL_FRAMES = splitFrames(LAVA_STILL_SHEET, size);
+        LAVA_FLOW_FRAMES = splitFrames(LAVA_FLOW_SHEET, size);
     }
 
+    //把竖着排的动画条切成一张张方块大小的小图
+    private static BufferedImage[] splitFrames(BufferedImage sheet, int size) {
+        if (sheet == null) return null;
+
+        int frameWidth = sheet.getWidth();
+        int frames = Math.max(1, sheet.getHeight() / frameWidth);
+
+        BufferedImage[] out = new BufferedImage[frames];
+
+        for (int i = 0; i < frames; i++) {
+            BufferedImage frame = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+
+            java.awt.Graphics2D g2 = frame.createGraphics();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g2.drawImage(sheet, 0, 0, size, size,
+                    0, i * frameWidth, frameWidth, (i + 1) * frameWidth, null);
+            g2.dispose();
+
+            out[i] = frame;
+        }
+
+        return out;
+    }
     //按目标边长等比缩放一张图
     private static BufferedImage scale(BufferedImage src, int size) {
         BufferedImage out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
