@@ -109,7 +109,7 @@ public final class PlayerRenderer {
             double heldAngle = 0;
 
             if (!GameMap.isBlockType(heldType) && heldType != GameMap.TORCH) {
-                heldAngle = facingLeft ? 45 : -45;
+                heldAngle = facingLeft ? 135 : -135;
             }
 
             drawHeldItem(g, heldType, left + limbW / 2, handY, heldSize, facingLeft, heldAngle);
@@ -207,7 +207,8 @@ public final class PlayerRenderer {
 
         handX += (facingLeft ? -1 : 1) * size * (torch ? 0.35 : 0.325);
 
-        double baseAngle = torch ? (facingLeft ? -90 : 90) : (facingLeft ? -45 : 45);
+        //朝右用 -45（0 号），朝左用 +45（5 号）
+        double baseAngle = torch ? (facingLeft ? -90 : 90) : (facingLeft ? 45 : -45);
         double angle = baseAngle + swing * 0.5;
 
         drawHeldItem(g, heldType, (int) handX, (int) handY, size, facingLeft, angle);
@@ -247,8 +248,16 @@ public final class PlayerRenderer {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.rotate(Math.toRadians(rotateDeg), centerX, centerY);
 
-        if (flip) g2.drawImage(img, x + size, y, -size, size, null);
-        else g2.drawImage(img, x, y, size, size, null);
+        //工具额外做一次上下翻转，方块和材料保持原样
+        boolean vertical = GameMap.isTool(type) || type == GameMap.stick;
+
+        int drawX = flip ? x + size : x;
+        int drawW = flip ? -size : size;
+
+        int drawY = vertical ? y + size : y;
+        int drawH = vertical ? -size : size;
+
+        g2.drawImage(img, drawX, drawY, drawW, drawH, null);
 
         g2.dispose();
     }

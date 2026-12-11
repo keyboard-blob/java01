@@ -176,6 +176,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         this.addMouseMotionListener(this);
         this.addMouseWheelListener(this);
 
+        hotbar[0]=new ItemStack(GameMap.diamond_axe,1);
+
         new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -882,6 +884,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private long lastClickTime = 0;
 
     private void clickSlot(int index, boolean right) {
+        //记下刚点过这格，紧接着的拖动就别再往这儿放了
+        lastDragSlot = 200 + index;
+
         //同一个格子 300 毫秒内连点两下，就把同类的都吸过来
         long now = System.currentTimeMillis();
         boolean doubleClick = index == lastClickIndex && now - lastClickTime < 300;
@@ -990,6 +995,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //点合成格：左键整组拿起、整组放下，右键一次一个
     private void clickCraftSlot(int index, boolean right) {
+        lastDragSlot = 100 + index;
+
         if (shiftHeld) {
             quickMoveFromCraft(index);
             return;
@@ -1153,6 +1160,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return -1;
     }
 
+    //这种方块空手采不下来，非得用对路的工具
+    private boolean requiresTool(int blockType) {
+        return blockType == GameMap.STONE
+                || blockType == GameMap.DEEPSLATE
+                || blockType == GameMap.FURNACE
+                || blockType == GameMap.COAL_ORE
+                || blockType == GameMap.COPPER_ORE
+                || blockType == GameMap.IRON_ORE
+                || blockType == GameMap.GOLD_ORE
+                || blockType == GameMap.DIAMOND_ORE
+                || blockType == GameMap.DEEPSLATE_COAL_ORE
+                || blockType == GameMap.DEEPSLATE_COPPER_ORE
+                || blockType == GameMap.DEEPSLATE_IRON_ORE
+                || blockType == GameMap.DEEPSLATE_GOLD_ORE
+                || blockType == GameMap.DEEPSLATE_DIAMOND_ORE;
+    }
+
     //挖这块要攒多少进度：对路的工具按原版公式，空手要慢上好几倍
     private double breakNeeded(int blockType) {
         double h = hardnessOf(blockType);
@@ -1160,8 +1184,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         int speed = toolSpeed(blockType);
 
-        //对路：硬度 ×1.5 ÷ 速度；不对路：硬度 ×5
-        double seconds = (speed > 1) ? h * 1.5 / speed : h * 5;
+        double seconds;
+
+        if (speed > 1) {
+            //手里是对路的工具：硬度 ×1.5 ÷ 速度
+            seconds = h * 1.5 / speed;
+        } else if (requiresTool(blockType)) {
+            //本来就采不动，空手硬敲还要再慢五倍
+            seconds = h * 5;
+        } else {
+            //空手也能采的东西没有惩罚，只是没有工具加成
+            seconds = h * 1.5;
+        }
 
         //再快也总得有一点点手感
         return Math.max(1, seconds * PROGRESS_PER_SECOND);
@@ -1815,6 +1849,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             clickFurnaceInventory(mx, my, right);
             return;
         }
+
+        //记下刚点过这格，拖动时别重复放
+        lastDragSlot = 300 + index;
 
         if (shiftHeld) {
             quickMoveFromFurnace(index);

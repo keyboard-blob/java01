@@ -85,7 +85,9 @@ public class Crafting {
                 continue;
             }
 
-            if (same(trim(r.pattern), trim(cells))) {
+            //正着摆和左右镜像都应该认，斧头铲子这类才不用死记一边
+            if (same(trim(r.pattern), trim(cells))
+                    || same(trim(r.pattern), trim(mirror(cells)))) {
                 return new ItemStack(r.output, r.count);
             }
         }
@@ -104,6 +106,21 @@ public class Crafting {
         //板岩和石头在配方里当同一种材料
         if (type == GameMap.STONE || type == GameMap.DEEPSLATE) return 'R';
         return '?';
+    }
+
+    //左右翻一下格子，镜像摆法也能匹配
+    private static char[][] mirror(char[][] cells) {
+        char[][] out = new char[cells.length][];
+
+        for (int y = 0; y < cells.length; y++) {
+            out[y] = new char[cells[y].length];
+
+            for (int x = 0; x < cells[y].length; x++) {
+                out[y][x] = cells[y][cells[y].length - 1 - x];
+            }
+        }
+
+        return out;
     }
 
     //去掉四周的空行空列，2×2 和 3×3 才能对得上
