@@ -41,8 +41,25 @@ public final class Textures {
     public static BufferedImage TALL_GRASS_TOP;
     public static BufferedImage LARGE_FERN_TOP;
 
-    //两帧火，交替着闪
+    //原版实体皮肤
+    public static BufferedImage MOB_COW;
+    public static BufferedImage MOB_SHEEP;
+    public static BufferedImage MOB_SHEEP_WOOL;
+    public static BufferedImage MOB_PIG;
+    public static BufferedImage MOB_CHICKEN;
+
+    //攻击冷却用的剑标：正常一把、压黑一把
+    public static BufferedImage ATTACK_SWORD;
+    public static BufferedImage ATTACK_SWORD_DARK;
+
+    //火焰动画，两条贴图各 32 帧
     public static final BufferedImage[] FIRE = new BufferedImage[2];
+
+    public static BufferedImage[] FIRE_FRAMES_A;
+    public static BufferedImage[] FIRE_FRAMES_B;
+
+    private static BufferedImage FIRE_SHEET_A;
+    private static BufferedImage FIRE_SHEET_B;
 
     //状态栏图标：心、鸡腿、护甲，空的当底
     public static BufferedImage heartIcon;
@@ -138,9 +155,26 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.OXEYE_DAISY, layerImages(loadImage("res/blocks/oxeye_daisy.png")));
         BLOCK_IMAGES.put(GameMap.CORNFLOWER, layerImages(loadImage("res/blocks/cornflower.png")));
         BLOCK_IMAGES.put(GameMap.LILY_OF_THE_VALLEY, layerImages(loadImage("res/blocks/lily_of_the_valley.png")));
-        //着火的时候糊在人身上的火
+        //动物：身体、正面脸、腿都是预先切好的，交给 MobRenderer 自己读
+        MOB_COW = loadImage("res/mobs/cow.png");
+        MOB_SHEEP = loadImage("res/mobs/sheep.png");
+        MOB_SHEEP_WOOL = loadImage("res/mobs/sheep_fur.png");
+        MOB_PIG = loadImage("res/mobs/pig.png");
+        MOB_CHICKEN = loadImage("res/mobs/chicken.png");
+
+        MobRenderer.load();
+
+        //攻击冷却的剑标目前是 drawAttackIndicator 用多边形现画的，
+        //这两张图留着当备选素材，不是死代码
+        ATTACK_SWORD = loadImage("res/items/iron_sword.png");
+        if (ATTACK_SWORD != null) ATTACK_SWORD_DARK = darken(ATTACK_SWORD, 200);
+
         FIRE[0] = loadImage("res/blocks/fire_0.png");
         FIRE[1] = loadImage("res/blocks/fire_1.png");
+
+        //16×512 的动画条，缩放阶段再切开
+        FIRE_SHEET_A = FIRE[0];
+        FIRE_SHEET_B = FIRE[1];
 
         BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
@@ -177,6 +211,29 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.WHEAT_SEEDS, loadImage("res/items/wheat_seeds.png"));
         ITEM_IMAGES.put(GameMap.WHEAT_ITEM, loadImage("res/items/wheat.png"));
         ITEM_IMAGES.put(GameMap.BREAD, loadImage("res/items/bread.png"));
+        ITEM_IMAGES.put(GameMap.BEEF, loadImage("res/items/beef.png"));
+        ITEM_IMAGES.put(GameMap.LEATHER, loadImage("res/items/leather.png"));
+        ITEM_IMAGES.put(GameMap.PORKCHOP, loadImage("res/items/porkchop.png"));
+        ITEM_IMAGES.put(GameMap.MUTTON, loadImage("res/items/mutton.png"));
+        ITEM_IMAGES.put(GameMap.CHICKEN_MEAT, loadImage("res/items/chicken.png"));
+        ITEM_IMAGES.put(GameMap.FEATHER, loadImage("res/items/feather.png"));
+        ITEM_IMAGES.put(GameMap.WOOL, loadImage("res/items/white_wool.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_COW, loadImage("res/items/cow_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_SHEEP, loadImage("res/items/sheep_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_PIG, loadImage("res/items/pig_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_CHICKEN, loadImage("res/items/chicken_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_ZOMBIE, loadImage("res/items/zombie_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_SKELETON, loadImage("res/items/skeleton_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_CREEPER, loadImage("res/items/creeper_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_SPIDER, loadImage("res/items/spider_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_PIGLIN, loadImage("res/items/piglin_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_ENDERMAN, loadImage("res/items/enderman_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_WITHER_SKELETON, loadImage("res/items/wither_skeleton_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_SHULKER, loadImage("res/items/shulker_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_BLAZE, loadImage("res/items/blaze_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_GHAST, loadImage("res/items/ghast_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_WITHER, loadImage("res/items/wither_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_ENDER_DRAGON, loadImage("res/items/ender_dragon_spawn_egg.png"));
         ITEM_IMAGES.put(GameMap.BONE_MEAL, loadImage("res/items/bone_meal.png"));
         ITEM_IMAGES.put(GameMap.SHEARS, loadImage("res/items/shears.png"));
         ITEM_IMAGES.put(GameMap.BUCKET, loadImage("res/items/bucket.png"));
@@ -256,7 +313,7 @@ public final class Textures {
             if (breakStages[i] != null) breakStages[i] = scale(breakStages[i], size);
         }
 
-        //水面是按等级裁高度的，这里保住原图，不参与缩放
+        //水面也是按格子缩放的；它画的时候按流体等级裁高度，不铺满整格
         BufferedImage[] water = BLOCK_IMAGES.get(GameMap.WATER);
         if (water != null) {
             BLOCK_IMAGES.put(GameMap.WATER, water);
@@ -267,11 +324,55 @@ public final class Textures {
             if (WHEAT_STAGES[i] != null) WHEAT_STAGES[i] = scale(WHEAT_STAGES[i], size);
         }
 
+        //火焰贴图没有 alpha，黑的当透明处理
+        FIRE_FRAMES_A = splitFireFrames(FIRE_SHEET_A, size);
+        FIRE_FRAMES_B = splitFireFrames(FIRE_SHEET_B, size);
+
         if (TALL_GRASS_TOP != null) TALL_GRASS_TOP = scale(TALL_GRASS_TOP, size);
         if (LARGE_FERN_TOP != null) LARGE_FERN_TOP = scale(LARGE_FERN_TOP, size);
 
         LAVA_STILL_FRAMES = splitFrames(LAVA_STILL_SHEET, size);
         LAVA_FLOW_FRAMES = splitFrames(LAVA_FLOW_SHEET, size);
+    }
+
+    //火焰动画条：黑的地方抠成透明，越亮的越不透明
+    private static BufferedImage[] splitFireFrames(BufferedImage sheet, int size) {
+        if (sheet == null) return null;
+
+        int frameWidth = sheet.getWidth();
+        int frames = Math.max(1, sheet.getHeight() / frameWidth);
+
+        BufferedImage[] out = new BufferedImage[frames];
+
+        for (int i = 0; i < frames; i++) {
+            BufferedImage frame = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+
+            for (int y = 0; y < size; y++) {
+                int sy = i * frameWidth + y * frameWidth / size;
+
+                for (int x = 0; x < size; x++) {
+                    int sx = x * frameWidth / size;
+                    int rgb = sheet.getRGB(sx, sy);
+
+                    int r = (rgb >> 16) & 0xff;
+                    int g = (rgb >> 8) & 0xff;
+                    int b = rgb & 0xff;
+
+                    int sum = r + g + b;
+
+                    //太黑的当透明，剩下的按亮度给不透明度
+                    if (sum < 90) continue;
+
+                    int alpha = Math.min(255, (sum - 90) * 255 / 200);
+
+                    frame.setRGB(x, y, (alpha << 24) | (r << 16) | (g << 8) | b);
+                }
+            }
+
+            out[i] = frame;
+        }
+
+        return out;
     }
 
     //把竖着排的动画条切成一张张方块大小的小图
@@ -421,13 +522,6 @@ public final class Textures {
             }
         }
         return out;
-    }
-
-    public static int layerShade(int layer) {
-        if (layer == 0) return 0;
-        else if (layer == 1) return 72;
-        else if (layer == 2) return 118;
-        else return 154;
     }
 
     public static BufferedImage tintImage(BufferedImage src, Color color) {

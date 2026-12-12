@@ -15,8 +15,4 @@ public class FurnaceState {
 
     //手上这块东西已经烧了几秒
     public double cookTime = 0;
-
-    public boolean isBurning() {
-        return burnLeft > 0;
-    }
 }

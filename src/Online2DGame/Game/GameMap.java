@@ -159,6 +159,33 @@ public class GameMap {
     public static final int WHEAT_ITEM = 164;
     public static final int BREAD = 165;
 
+    //动物掉落
+    public static final int BEEF = 166;
+    public static final int LEATHER = 167;
+    public static final int PORKCHOP = 168;
+    public static final int MUTTON = 169;
+    public static final int CHICKEN_MEAT = 170;
+    public static final int FEATHER = 171;
+    public static final int WOOL = 172;
+
+    //刷怪蛋，测试用
+    public static final int SPAWN_COW = 173;
+    public static final int SPAWN_SHEEP = 174;
+    public static final int SPAWN_PIG = 175;
+    public static final int SPAWN_CHICKEN = 176;
+    public static final int SPAWN_ZOMBIE = 177;
+    public static final int SPAWN_SKELETON = 178;
+    public static final int SPAWN_CREEPER = 179;
+    public static final int SPAWN_SPIDER = 180;
+    public static final int SPAWN_PIGLIN = 181;
+    public static final int SPAWN_ENDERMAN = 182;
+    public static final int SPAWN_WITHER_SKELETON = 183;
+    public static final int SPAWN_SHULKER = 184;
+    public static final int SPAWN_BLAZE = 185;
+    public static final int SPAWN_GHAST = 186;
+    public static final int SPAWN_WITHER = 187;
+    public static final int SPAWN_ENDER_DRAGON = 188;
+
     //四套护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
     public static final int copper_chestplate = 139;
@@ -201,11 +228,18 @@ public class GameMap {
         int fromY = Math.max(0, centerY - radius);
         int toY = Math.min(height - 1, centerY + radius);
 
+        //三层都流，每层各跑一遍
+        for (int layer = 0; layer < 3; layer++) {
+            tickWaterLayer(fromX, toX, fromY, toY, height, layer);
+        }
+    }
+
+    private void tickWaterLayer(int fromX, int toX, int fromY, int toY, int height, int layer) {
         //这一轮只处理已有的水，新流出来的下轮再说，才看得出流动
         waterQueue.clear();
         for (int x = fromX; x <= toX; x++) {
             for (int y = fromY; y <= toY; y++) {
-                if (map[x][y][0] == WATER) {
+                if (map[x][y][layer] == WATER) {
                     waterQueue.add(new int[]{x, y});
                 }
             }
@@ -216,52 +250,52 @@ public class GameMap {
             int x = cell[0];
             int y = cell[1];
 
-            if (map[x][y][0] != WATER) continue;
+            if (map[x][y][layer] != WATER) continue;
 
-            int level = waterLevel[x][y][0];
+            int level = waterLevel[x][y][layer];
 
             //水挨着岩浆，就把岩浆浇掉
-            quenchAround(x, y);
+            quenchAround(x, y, layer);
 
             //水碰到火把和草就冲垮
-            washAround(x, y);
+            washAround(x, y, layer);
 
-            int belowType = (y + 1 < height) ? map[x][y + 1][0] : AIR;
-            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][0] : 0;
+            int belowType = (y + 1 < height) ? map[x][y + 1][layer] : AIR;
+            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][layer] : 0;
 
             //1. 下落中的水：下面空就继续落；下面已经是水就等着；落到实心才铺开
             if (level == 8) {
                 if (belowType == AIR && y + 1 < height) {
-                    setWater(x, y + 1, 8);
+                    setWater(x, y + 1, 8, layer);
                     continue;
                 }
                 if (belowType == WATER) {
                     //水柱中间：上面还在浇就一直当柱子，上面断了就转成普通流水等它干掉
-                    if (y > 0 && map[x][y - 1][0] == WATER) {
+                    if (y > 0 && map[x][y - 1][layer] == WATER) {
                         continue;
                     }
 
-                    waterLevel[x][y][0] = 1;
+                    waterLevel[x][y][layer] = 1;
                     continue;
                 }
 
-                waterLevel[x][y][0] = 1;
-                spreadWater(x, y, 2);
+                waterLevel[x][y][layer] = 1;
+                spreadWater(x, y, 2, layer);
                 continue;
             }
 
             //2. 普通水：下面空了就往下落，落下去的水记成 8
             if (belowType == AIR && y + 1 < height) {
-                setWater(x, y + 1, 8);
+                setWater(x, y + 1, 8, layer);
 
                 //流水被往下引之后自己也稀一档，源不受影响
                 if (level != 0) {
                     int thinner = level + 1;
                     if (thinner > 7) {
-                        map[x][y][0] = AIR;
-                        waterLevel[x][y][0] = 0;
+                        map[x][y][layer] = AIR;
+                        waterLevel[x][y][layer] = 0;
                     } else {
-                        waterLevel[x][y][0] = thinner;
+                        waterLevel[x][y][layer] = thinner;
                     }
                 }
                 continue;
@@ -272,30 +306,28 @@ public class GameMap {
 
             //4. 源：落不下去才往两边铺；给柱子供水的时候不铺
             if (level == 0) {
-                if (!shaftBelow) spreadWater(x, y, 1);
+                if (!shaftBelow) spreadWater(x, y, 1, layer);
                 continue;
             }
 
             //5. 流水：没人养就逐级变浅，浅过 7 就没了
-            if (!isFed(x, y, level)) {
+            if (!isFed(x, y, level, layer)) {
                 int thinner = level + 1;
 
                 if (thinner > 7) {
-                    map[x][y][0] = AIR;
-                    waterLevel[x][y][0] = 0;
+                    map[x][y][layer] = AIR;
+                    waterLevel[x][y][layer] = 0;
                 } else {
-                    waterLevel[x][y][0] = thinner;
+                    waterLevel[x][y][layer] = thinner;
                 }
                 continue;
             }
 
             if (shaftBelow) continue;
 
-            spreadWater(x, y, level + 1);
+            spreadWater(x, y, level + 1, layer);
         }
-
     }
-
     //随机刻：在玩家周围抽查若干格，草的蔓延和枯萎都在这里
     //允许抽到同一格，等于少一次机会，原版也是这样
     public void randomTick(int centerX, int centerY, int radius, int count, java.util.Random rand) {
@@ -351,7 +383,7 @@ public class GameMap {
             int below = (y + 1 < map[0].length) ? map[x][y + 1][layer] : AIR;
 
             if (below != FARMLAND && below != FARMLAND_WET) {
-                destroyWheat(x, y);
+                destroyWheat(x, y, layer);
                 return;
             }
 
@@ -381,7 +413,7 @@ public class GameMap {
 
                     //耕地荒成泥土，上面种的麦子也跟着毁
                     if (y > 0 && map[x][y - 1][layer] == WHEAT) {
-                        destroyWheat(x, y - 1);
+                        destroyWheat(x, y - 1, layer);
                     }
                 }
             }
@@ -586,7 +618,11 @@ public class GameMap {
                 int ny = y + dy;
 
                 if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
-                if (map[nx][ny][layer] == WATER) return true;
+
+                //三层的水都能润到，不然隔一层就浇不到
+                for (int l = 0; l < 3; l++) {
+                    if (map[nx][ny][l] == WATER) return true;
+                }
             }
         }
 
@@ -670,23 +706,23 @@ public class GameMap {
     }
 
     //放一格水
-    private void setWater(int x, int y, int level) {
-        map[x][y][0] = WATER;
-        waterLevel[x][y][0] = level;
+    private void setWater(int x, int y, int level, int layer) {
+        map[x][y][layer] = WATER;
+        waterLevel[x][y][layer] = level;
     }
 
     //流体四邻的火把、草、蕨都会被冲垮
-    private void washAround(int x, int y) {
-        washAt(x - 1, y);
-        washAt(x + 1, y);
-        washAt(x, y - 1);
-        washAt(x, y + 1);
+    private void washAround(int x, int y, int layer) {
+        washAt(x - 1, y, layer);
+        washAt(x + 1, y, layer);
+        washAt(x, y - 1, layer);
+        washAt(x, y + 1, layer);
     }
 
-    private void washAt(int x, int y) {
+    private void washAt(int x, int y, int layer) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
 
-        int block = map[x][y][0];
+        int block = map[x][y][layer];
 
         //火把冲断了自己掉下来
         if (block == TORCH) {
@@ -700,37 +736,38 @@ public class GameMap {
 
         //小麦被冲走，按阶段记掉落
         if (block == WHEAT) {
-            destroyWheat(x, y);
+            destroyWheat(x, y, layer);
             return;
         }
 
-        //草和蕨直接没了，什么都不掉
-        if (block == SHORT_GRASS || block == TALL_GRASS || block == FERN || block == LARGE_FERN) {
-            map[x][y][0] = AIR;
-            waterLevel[x][y][0] = 0;
+        //草、蕨、花直接没了，什么都不掉
+        if (block == SHORT_GRASS || block == TALL_GRASS || block == FERN || block == LARGE_FERN
+                || (block >= DANDELION && block <= LILY_OF_THE_VALLEY)) {
+            map[x][y][layer] = AIR;
+            waterLevel[x][y][layer] = 0;
         }
     }
 
     //水碰到岩浆：岩浆源变黑曜石，流动的岩浆变圆石
-    private void quenchAround(int x, int y) {
-        quenchAt(x - 1, y);
-        quenchAt(x + 1, y);
-        quenchAt(x, y - 1);
-        quenchAt(x, y + 1);
+    private void quenchAround(int x, int y, int layer) {
+        quenchAt(x - 1, y, layer);
+        quenchAt(x + 1, y, layer);
+        quenchAt(x, y - 1, layer);
+        quenchAt(x, y + 1, layer);
     }
 
-    private void quenchAt(int x, int y) {
+    private void quenchAt(int x, int y, int layer) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
-        if (map[x][y][0] != LAVA) return;
+        if (map[x][y][layer] != LAVA) return;
 
-        boolean source = waterLevel[x][y][0] == 0;
+        boolean source = waterLevel[x][y][layer] == 0;
 
-        map[x][y][0] = source ? OBSIDIAN : COBBLESTONE;
-        waterLevel[x][y][0] = 0;
+        map[x][y][layer] = source ? OBSIDIAN : COBBLESTONE;
+        waterLevel[x][y][layer] = 0;
         lightDirty = true;
     }
 
-    //岩浆流动：逻辑和流水一模一样，只是调用间隔更长
+    //岩浆流动：逻辑和水一样，只是慢、一次涨两阶
     public void tickLava(int centerX, int centerY, int radius) {
         int height = map[0].length;
 
@@ -739,12 +776,18 @@ public class GameMap {
         int fromY = Math.max(0, centerY - radius);
         int toY = Math.min(height - 1, centerY + radius);
 
-        //这一轮只处理已有的岩浆，新流出来的下轮再说
+        //三层都流
+        for (int layer = 0; layer < 3; layer++) {
+            tickLavaLayer(fromX, toX, fromY, toY, height, layer);
+        }
+    }
+
+    private void tickLavaLayer(int fromX, int toX, int fromY, int toY, int height, int layer) {
         java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
 
         for (int x = fromX; x <= toX; x++) {
             for (int y = fromY; y <= toY; y++) {
-                if (map[x][y][0] == LAVA) {
+                if (map[x][y][layer] == LAVA) {
                     queue.add(new int[]{x, y});
                 }
             }
@@ -755,113 +798,110 @@ public class GameMap {
             int x = cell[0];
             int y = cell[1];
 
-            if (map[x][y][0] != LAVA) continue;
+            if (map[x][y][layer] != LAVA) continue;
 
-            int level = waterLevel[x][y][0];
+            int level = waterLevel[x][y][layer];
 
-            int belowType = (y + 1 < height) ? map[x][y + 1][0] : AIR;
-            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][0] : 0;
+            int belowType = (y + 1 < height) ? map[x][y + 1][layer] : AIR;
+            int belowLevel = (y + 1 < height) ? waterLevel[x][y + 1][layer] : 0;
 
             //岩浆也会把火把和草烧掉
-            washAround(x, y);
+            washAround(x, y, layer);
 
-            //1. 下落中的岩浆：下面空就继续落；下面已经是岩浆就等着；落到实心才铺开
+            //1. 下落中的岩浆
             if (level == 8) {
                 if (belowType == AIR && y + 1 < height) {
-                    setLava(x, y + 1, 8);
+                    setLava(x, y + 1, 8, layer);
                     continue;
                 }
                 if (belowType == LAVA) {
-                    //柱中间：上面还在浇就一直当柱子，上面断了就转成普通流水等它干掉
-                    if (y > 0 && map[x][y - 1][0] == LAVA) {
+                    if (y > 0 && map[x][y - 1][layer] == LAVA) {
                         continue;
                     }
 
-                    waterLevel[x][y][0] = 2;
+                    waterLevel[x][y][layer] = 2;
                     continue;
                 }
 
-                waterLevel[x][y][0] = 2;
-                spreadLava(x, y, 4);
+                waterLevel[x][y][layer] = 2;
+                spreadLava(x, y, 4, layer);
                 continue;
             }
 
-            //2. 普通岩浆：下面空了就往下落，落下去记成 8
+            //2. 普通岩浆：下面空了就往下落
             if (belowType == AIR && y + 1 < height) {
-                setLava(x, y + 1, 8);
+                setLava(x, y + 1, 8, layer);
 
-                //流动的岩浆被往下引之后自己也稀一档，源不受影响
                 if (level != 0) {
                     int thinner = level + 2;
                     if (thinner > 7) {
-                        map[x][y][0] = AIR;
-                        waterLevel[x][y][0] = 0;
+                        map[x][y][layer] = AIR;
+                        waterLevel[x][y][layer] = 0;
                         lightDirty = true;
                     } else {
-                        waterLevel[x][y][0] = thinner;
+                        waterLevel[x][y][layer] = thinner;
                     }
                 }
                 continue;
             }
 
-            //3. 下面还是下落中的岩浆柱：先别横向散开
+            //3. 下面是下落中的岩浆柱：先别横铺
             boolean shaftBelow = belowType == LAVA && belowLevel == 8;
 
-            //4. 源：落不下去才往两边铺；给柱子供水的时候不铺
+            //4. 源：落不下去才往两边铺
             if (level == 0) {
-                if (!shaftBelow) spreadLava(x, y, 2);
+                if (!shaftBelow) spreadLava(x, y, 2, layer);
                 continue;
             }
 
-            //5. 流动的岩浆：没人养就逐级变浅，浅过 7 就没了
-            if (!lavaFed(x, y, level)) {
+            //5. 流动的岩浆：没人养就逐级变浅
+            if (!lavaFed(x, y, level, layer)) {
                 int thinner = level + 2;
 
                 if (thinner > 7) {
-                    map[x][y][0] = AIR;
-                    waterLevel[x][y][0] = 0;
+                    map[x][y][layer] = AIR;
+                    waterLevel[x][y][layer] = 0;
                     lightDirty = true;
                 } else {
-                    waterLevel[x][y][0] = thinner;
+                    waterLevel[x][y][layer] = thinner;
                 }
                 continue;
             }
 
             if (shaftBelow) continue;
 
-            spreadLava(x, y, level + 2);
+            if (level + 2 <= 7) spreadLava(x, y, level + 2, layer);
         }
     }
 
     //这格岩浆还有没有来源：上面落下来，或者旁边更浅
-    private boolean lavaFed(int x, int y, int level) {
-        if (y > 0 && map[x][y - 1][0] == LAVA) return true;
+    private boolean lavaFed(int x, int y, int level, int layer) {
+        if (y > 0 && map[x][y - 1][layer] == LAVA) return true;
 
-        if (x > 0 && map[x - 1][y][0] == LAVA && waterLevel[x - 1][y][0] < level) return true;
-        if (x + 1 < map.length && map[x + 1][y][0] == LAVA && waterLevel[x + 1][y][0] < level) return true;
+        if (x > 0 && map[x - 1][y][layer] == LAVA && waterLevel[x - 1][y][layer] < level) return true;
+        if (x + 1 < map.length && map[x + 1][y][layer] == LAVA && waterLevel[x + 1][y][layer] < level) return true;
 
         return false;
     }
 
     //往左右空气里铺
-    private void spreadLava(int x, int y, int level) {
+    private void spreadLava(int x, int y, int level, int layer) {
         if (level > 7) return;
 
         for (int dx = -1; dx <= 1; dx += 2) {
             int nx = x + dx;
             if (nx < 0 || nx >= map.length) continue;
-            if (map[nx][y][0] != AIR) continue;
+            if (map[nx][y][layer] != AIR) continue;
 
-            setLava(nx, y, level);
+            setLava(nx, y, level, layer);
         }
     }
 
-    private void setLava(int x, int y, int level) {
-        map[x][y][0] = LAVA;
-        waterLevel[x][y][0] = level;
+    private void setLava(int x, int y, int level, int layer) {
+        map[x][y][layer] = LAVA;
+        waterLevel[x][y][layer] = level;
         lightDirty = true;
     }
-
     //给渲染用：这一格的流体等级，0 是源
     public int getFluidLevel(int x, int y, int layer) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 0;
@@ -870,26 +910,26 @@ public class GameMap {
     }
 
     //这一格还有没有水在供：上面有水浇下来，或者左右有更浅的水
-    private boolean isFed(int x, int y, int level) {
+    private boolean isFed(int x, int y, int level, int layer) {
         //上面只要有水就算，正在下落的水柱也是来源
-        if (y > 0 && map[x][y - 1][0] == WATER) return true;
+        if (y > 0 && map[x][y - 1][layer] == WATER) return true;
 
-        if (x > 0 && map[x - 1][y][0] == WATER && waterLevel[x - 1][y][0] < level) return true;
-        if (x + 1 < map.length && map[x + 1][y][0] == WATER && waterLevel[x + 1][y][0] < level) return true;
+        if (x > 0 && map[x - 1][y][layer] == WATER && waterLevel[x - 1][y][layer] < level) return true;
+        if (x + 1 < map.length && map[x + 1][y][layer] == WATER && waterLevel[x + 1][y][layer] < level) return true;
 
         return false;
     }
 
     //往左右空气里铺，等级超过 7 就不铺了
-    private void spreadWater(int x, int y, int level) {
+    private void spreadWater(int x, int y, int level, int layer) {
         if (level > 7) return;
 
         for (int dx = -1; dx <= 1; dx += 2) {
             int nx = x + dx;
             if (nx < 0 || nx >= map.length) continue;
-            if (map[nx][y][0] != AIR) continue;
+            if (map[nx][y][layer] != AIR) continue;
 
-            setWater(nx, y, level);
+            setWater(nx, y, level, layer);
         }
     }
 
@@ -929,8 +969,6 @@ public class GameMap {
 
 
     public GameMap(int mapWidth, int mapHeigh) {
-
-        int gridWidth = 0;
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
@@ -1024,10 +1062,6 @@ public class GameMap {
         //湖把地形挖掉了，留下来的草和蕨得清一遍
         fixFloatingPlants();
 
-
-        int startX = 0;
-        int startY = 0;
-
         //每隔几格掷一次骰子，掷中了就长一棵
         Random treeRand = new Random();
         for (int x = 5; x < mapWidth - 5; x++) {
@@ -1087,11 +1121,11 @@ public class GameMap {
     }
 
     //麦子被外因毁掉，记下坐标和阶段，交给外面掉落
-    private void destroyWheat(int x, int y) {
-        long key = leafKey(x, y, 0);
+    private void destroyWheat(int x, int y, int layer) {
+        long key = leafKey(x, y, layer);
         int stage = cropStage.getOrDefault(key, 0);
 
-        map[x][y][0] = AIR;
+        map[x][y][layer] = AIR;
         cropStage.remove(key);
 
         washedItems.add(new int[]{x, y, WHEAT, stage});

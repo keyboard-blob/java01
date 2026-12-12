@@ -111,9 +111,14 @@ public final class BlockRenderer {
     public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
         if (blockType == GameMap.AIR) return;
 
-        //这一趟只负责水，或者只负责除水以外的
+        //流体分两趟画：最前面那层压在人身上，后面的层跟普通方块一起画
         boolean fluid = blockType == GameMap.WATER || blockType == GameMap.LAVA;
-        if (waterOnly != fluid) return;
+
+        if (fluid) {
+            if (waterOnly != (layer == 0)) return;
+        } else if (waterOnly) {
+            return;
+        }
 
         //世界坐标减摄像机偏移才是屏幕坐标
         int screenX = x * blockSize - offsetX;
@@ -341,13 +346,6 @@ public final class BlockRenderer {
         int depthShade = depth * DEPTH_MUL[layer] * (15 - light) / 15;
 
         return Math.min(225, BASE[layer] + depthShade);
-    }
-
-    private int depthShade(int gridX, int gridY) {
-        int depth = gridY - map.getSurfaceHeight(gridX);
-        if (depth <= 0) return 0;
-
-        return depth * 9;
     }
 
     private void setLineColor(Graphics g, int layer) {
