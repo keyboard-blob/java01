@@ -186,6 +186,22 @@ public class GameMap {
     public static final int SPAWN_WITHER = 187;
     public static final int SPAWN_ENDER_DRAGON = 188;
 
+    //生物掉落物
+    public static final int ROTTEN_FLESH = 189;
+    public static final int STRING = 190;
+    public static final int SPIDER_EYE = 191;
+    public static final int GUNPOWDER = 192;
+    public static final int ARROW = 193;
+    public static final int ENDER_PEARL = 194;
+    public static final int BLAZE_ROD = 195;
+    public static final int GHAST_TEAR = 196;
+    public static final int SHULKER_SHELL = 197;
+    public static final int NETHER_STAR = 198;
+    public static final int WITHER_SKULL = 199;
+    public static final int DRAGON_EGG = 200;
+    public static final int CARROT = 201;
+    public static final int POTATO = 202;
+
     //四套护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
     public static final int copper_chestplate = 139;

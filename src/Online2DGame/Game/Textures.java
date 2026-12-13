@@ -271,6 +271,22 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.diamond_shovel, loadImage("res/items/diamond_shovel.png"));
         ITEM_IMAGES.put(GameMap.diamond_sword, loadImage("res/items/diamond_sword.png"));
 
+        //生物掉落物
+        ITEM_IMAGES.put(GameMap.ROTTEN_FLESH, loadImage("res/items/rotten_flesh.png"));
+        ITEM_IMAGES.put(GameMap.STRING, loadImage("res/items/string.png"));
+        ITEM_IMAGES.put(GameMap.SPIDER_EYE, loadImage("res/items/spider_eye.png"));
+        ITEM_IMAGES.put(GameMap.GUNPOWDER, loadImage("res/items/gunpowder.png"));
+        ITEM_IMAGES.put(GameMap.ARROW, loadImage("res/items/arrow.png"));
+        ITEM_IMAGES.put(GameMap.ENDER_PEARL, loadImage("res/items/ender_pearl.png"));
+        ITEM_IMAGES.put(GameMap.BLAZE_ROD, loadImage("res/items/blaze_rod.png"));
+        ITEM_IMAGES.put(GameMap.GHAST_TEAR, loadImage("res/items/ghast_tear.png"));
+        ITEM_IMAGES.put(GameMap.SHULKER_SHELL, loadImage("res/items/shulker_shell.png"));
+        ITEM_IMAGES.put(GameMap.NETHER_STAR, loadImage("res/items/nether_star.png"));
+        ITEM_IMAGES.put(GameMap.WITHER_SKULL, loadImage("res/items/wither_skeleton_skull.png"));
+        ITEM_IMAGES.put(GameMap.DRAGON_EGG, loadImage("res/items/dragon_egg.png"));
+        ITEM_IMAGES.put(GameMap.CARROT, loadImage("res/items/carrot.png"));
+        ITEM_IMAGES.put(GameMap.POTATO, loadImage("res/items/potato.png"));
+
         heartIcon = loadImage("res/hud/heart_full.png");
         heartEmptyIcon = loadImage("res/hud/heart_container.png");
         heartFlashIcon = loadImage("res/hud/heart_full_blinking.png");

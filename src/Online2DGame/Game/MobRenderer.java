@@ -196,6 +196,20 @@ public class MobRenderer {
         int w = (int) Math.round(m.width() * unit);
         int h = (int) Math.round(m.height() * unit);
 
+        //受击时整只染红；末影龙不做这个效果
+        hurtTint = m.hurtTime > 0 && m.type != Mob.ENDER_DRAGON;
+
+        //苦力怕蓄力：越接近爆炸越白，同时鼓起来一点
+        if (m.type == Mob.CREEPER && m.fuseTime > 0) {
+            whiteMix = Math.min(1, m.fuseTime / Mob.CREEPER_FUSE);
+
+            double grow = 1 + 0.18 * whiteMix;
+            w = (int) Math.round(w * grow);
+            h = (int) Math.round(h * grow);
+        } else {
+            whiteMix = 0;
+        }
+
         //鸡是两足，身子比例和腿的摆法都跟四足不一样，单独走一套
         if (m.type == Mob.CHICKEN) {
             drawChicken(g, m, feetX, feetY, w, h);
@@ -365,10 +379,92 @@ public class MobRenderer {
         g2.dispose();
     }
 
+    //===== 受击染色：直接把贴图染红，不做半透明罩子 =====
+    private static final java.util.Map<BufferedImage, BufferedImage> RED_CACHE
+            = new java.util.HashMap<>();
+
+    //是否正处在受击染色状态，由 draw() 每次进来时设置
+    private static boolean hurtTint = false;
+
+    public static void setHurtTint(boolean on) {
+        hurtTint = on;
+    }
+
+    //把一张贴图整体染红，结果缓存起来，不用每帧重算
+    public static BufferedImage tintRed(BufferedImage src) {
+        if (!hurtTint || src == null) return src;
+
+        BufferedImage cached = RED_CACHE.get(src);
+        if (cached != null) return cached;
+
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(),
+                BufferedImage.TYPE_INT_ARGB);
+
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                int argb = src.getRGB(x, y);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) continue;
+
+                int r = (argb >> 16) & 0xFF;
+                int g2 = (argb >> 8) & 0xFF;
+                int b = argb & 0xFF;
+
+                //红色占主体，其余压暗，保留一点明暗层次
+                int nr = Math.min(255, (r * 45 + 255 * 55) / 100);
+                int ng = g2 * 35 / 100;
+                int nb = b * 35 / 100;
+
+                out.setRGB(x, y, (a << 24) | (nr << 16) | (ng << 8) | nb);
+            }
+        }
+
+        RED_CACHE.put(src, out);
+        return out;
+    }
+
+    //苦力怕蓄力时的白色混合量，0 正常，1 纯白
+    private static double whiteMix = 0;
+
+    //把贴图往白色混，mix 从 0 到 1
+    private static BufferedImage tintWhite(BufferedImage src, double mix) {
+        if (mix <= 0 || src == null) return src;
+
+        int w = src.getWidth();
+        int h = src.getHeight();
+
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int m100 = (int) Math.round(Math.min(1, mix) * 100);
+        int keep = 100 - m100;
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int argb = src.getRGB(x, y);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) continue;
+
+                int r = (argb >> 16) & 0xFF;
+                int g2 = (argb >> 8) & 0xFF;
+                int b = argb & 0xFF;
+
+                int nr = (r * keep + 255 * m100) / 100;
+                int ng = (g2 * keep + 255 * m100) / 100;
+                int nb = (b * keep + 255 * m100) / 100;
+
+                out.setRGB(x, y, (a << 24) | (nr << 16) | (ng << 8) | nb);
+            }
+        }
+
+        return out;
+    }
+
     //朝左就把图横过来画，位置不变
     private static void drawSprite(Graphics g, BufferedImage img,
                                    int x, int y, int w, int h, boolean flip) {
         if (img == null || w <= 0 || h <= 0) return;
+
+        img = tintRed(img);
+        img = tintWhite(img, whiteMix);
 
         if (flip) {
             g.drawImage(img, x + w, y, -w, h, null);
@@ -571,6 +667,17 @@ public class MobRenderer {
         boolean armForward = (m.type == Mob.ZOMBIE || m.type == Mob.WITHER_SKELETON);
         double farArm = armForward ? ZOMBIE_ARM_LIFT * dir : -armSwing * dir;
         double nearArm = armForward ? ZOMBIE_ARM_LIFT * dir : armSwing * dir;
+
+        //挥击：前四成时间抬手，剩下的时间砸下来
+        if (m.attackTimer > 0) {
+            double p = m.attackTimer / Mob.ATTACK_TIME;
+
+            double swingArc;
+            if (p < 0.45) swingArc = 85 * (p / 0.45);                   // 抬手，往上举
+            else swingArc = 85 - 125 * ((p - 0.45) / 0.55);             // 砸下，落到原位以下
+
+            nearArm += swingArc * dir;
+        }
 
         //两条腿站在同一个位置，近侧后画把远侧盖住
         //只有走起来相位相反甩开，远侧那条才露出来

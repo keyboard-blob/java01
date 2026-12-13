@@ -274,6 +274,9 @@ public final class PlayerRenderer {
                                         double degrees, int pivotX, int pivotY, boolean flip) {
         if (img == null) return;
 
+        //受击时贴图直接染红
+        img = MobRenderer.tintRed(img);
+
         Graphics2D g2 = (Graphics2D) g.create();
         g2.rotate(Math.toRadians(degrees), pivotX, pivotY);
 
@@ -286,6 +289,9 @@ public final class PlayerRenderer {
     //翻转就传负宽度，Java2D 会自动镜像
     private static void drawPart(Graphics g, BufferedImage img, int x, int y, int w, int h, boolean flip) {
         if (img == null) return;
+
+        //受击时贴图直接染红
+        img = MobRenderer.tintRed(img);
 
         if (flip) g.drawImage(img, x + w, y, -w, h, null);
         else g.drawImage(img, x, y, w, h, null);
