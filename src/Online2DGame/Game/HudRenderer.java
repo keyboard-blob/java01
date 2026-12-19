@@ -139,9 +139,14 @@ public final class HudRenderer {
 
     //带耐久的格子走这个，画完图标再补一条耐久
     public static void drawItemIcon(Graphics g, ItemStack stack, int x, int y, int size) {
-        drawItemIcon(g, stack.type, stack.count, x, y, size);
+        //弩上了膛，图标换成装好箭的那张
+        if (stack.type == GameMap.CROSSBOW && stack.loaded && Textures.CROSSBOW_LOADED != null) {
+            g.drawImage(Textures.CROSSBOW_LOADED, x, y, size, size, null);
+        } else {
+            drawItemIcon(g, stack.type, stack.count, x, y, size);
+        }
 
-        int max = GameMap.toolDurability(stack.type);
+        int max = GameMap.itemDurability(stack.type);
         if (max <= 0 || stack.durability >= max) return;
 
         float percent = stack.durability / (float) max;

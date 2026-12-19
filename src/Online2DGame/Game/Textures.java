@@ -23,6 +23,13 @@ public final class Textures {
     //工具和材料的图标，快捷栏里画这些
     public static final Map<Integer, BufferedImage> ITEM_IMAGES = new HashMap<>();
 
+    //拉弓的三帧：刚搭箭、拉一半、拉满
+    public static BufferedImage[] BOW_PULL = new BufferedImage[3];
+
+    //弩蓄力的三帧，和上膛（存好箭）以后的贴图
+    public static BufferedImage[] CROSSBOW_PULL = new BufferedImage[3];
+    public static BufferedImage CROSSBOW_LOADED;
+
     //岩浆的两套动画帧，流动的和静止的
     public static BufferedImage[] LAVA_STILL_FRAMES;
     public static BufferedImage[] LAVA_FLOW_FRAMES;
@@ -99,6 +106,7 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.LEAVES, layerImages(tint(loadImage("res/blocks/oak_leaves.png"), new Color(70, 130, 60))));
         BLOCK_IMAGES.put(GameMap.PLANKS, layerImages(loadImage("res/blocks/oak_planks.png")));
         BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
+        BLOCK_IMAGES.put(GameMap.GRAVEL, layerImages(loadImage("res/blocks/gravel.png")));
         //矿石和石头一样，第一层就压暗，看着像埋在石头里
         //煤炭矿的黑点太密，整张图比石头暗一截，提亮一点补回来
         BLOCK_IMAGES.put(GameMap.COAL_ORE, layerImages(brighten(loadImage("res/blocks/coal_ore.png"), 1.5), STONE_SHADES));
@@ -286,6 +294,25 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.DRAGON_EGG, loadImage("res/items/dragon_egg.png"));
         ITEM_IMAGES.put(GameMap.CARROT, loadImage("res/items/carrot.png"));
         ITEM_IMAGES.put(GameMap.POTATO, loadImage("res/items/potato.png"));
+        ITEM_IMAGES.put(GameMap.BOW, loadImage("res/items/bow.png"));
+        ITEM_IMAGES.put(GameMap.CROSSBOW, loadImage("res/items/crossbow_standby.png"));
+        ITEM_IMAGES.put(GameMap.FLINT_AND_STEEL, loadImage("res/items/flint_and_steel.png"));
+        ITEM_IMAGES.put(GameMap.FLINT, loadImage("res/items/flint.png"));
+        ITEM_IMAGES.put(GameMap.COOKED_BEEF, loadImage("res/items/cooked_beef.png"));
+        ITEM_IMAGES.put(GameMap.COOKED_PORKCHOP, loadImage("res/items/cooked_porkchop.png"));
+        ITEM_IMAGES.put(GameMap.COOKED_MUTTON, loadImage("res/items/cooked_mutton.png"));
+        ITEM_IMAGES.put(GameMap.COOKED_CHICKEN, loadImage("res/items/cooked_chicken.png"));
+        ITEM_IMAGES.put(GameMap.WATER_BUCKET, loadImage("res/items/water_bucket.png"));
+        ITEM_IMAGES.put(GameMap.LAVA_BUCKET, loadImage("res/items/lava_bucket.png"));
+
+        BOW_PULL[0] = loadImage("res/items/bow_pulling_0.png");
+        BOW_PULL[1] = loadImage("res/items/bow_pulling_1.png");
+        BOW_PULL[2] = loadImage("res/items/bow_pulling_2.png");
+
+        CROSSBOW_PULL[0] = loadImage("res/items/crossbow_pulling_0.png");
+        CROSSBOW_PULL[1] = loadImage("res/items/crossbow_pulling_1.png");
+        CROSSBOW_PULL[2] = loadImage("res/items/crossbow_pulling_2.png");
+        CROSSBOW_LOADED = loadImage("res/items/crossbow_arrow.png");
 
         heartIcon = loadImage("res/hud/heart_full.png");
         heartEmptyIcon = loadImage("res/hud/heart_container.png");

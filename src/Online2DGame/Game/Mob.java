@@ -22,6 +22,21 @@ public class Mob {
 
     public int type;
 
+    //幼年体：牛羊猪鸡才有，贴图和碰撞都缩一半
+    public boolean baby = false;
+
+    //=====繁殖=====
+    //等待繁殖还剩多少秒（原版 30 秒）
+    public double loveTime = 0;
+    //生完这一胎的繁殖冷却（原版 5 分钟）
+    public double breedCooldown = 0;
+    //幼年体还要多少秒长大（原版 20 分钟）
+    public double growTime = 0;
+    //配上的那另一半
+    public Mob partner = null;
+    //头顶贴在一起之后的计时，-1 表示还没贴一起
+    public double breedTimer = -1;
+
     //x 是身体中心，y 是脚底
     public double x;
     public double y;
@@ -29,7 +44,22 @@ public class Mob {
     public double vx = 0;
     public double vy = 0;
 
-    public int health;
+    //空中到过的最高点，落地时算摔落高度
+    public double fallPeakY = 0;
+
+    //手里拿的武器或工具，0 表示空手
+    public int heldType = 0;
+
+    //拉弓瞄准：正在拉、拉弓计时、两发之间的冷却
+    public boolean aiming = false;
+    public double aimTimer = 0;
+    public double aimCooldown = 0;
+    //手臂角度、箭的方向（屏幕坐标角度，度）、拉弓进度 0~1
+    public double aimArm = 0;
+    public double aimArrow = 0;
+    public double aimPull = 0;
+
+    public double health;
     public int maxHealth;
 
     public boolean facingLeft = false;
@@ -44,8 +74,27 @@ public class Mob {
     //着火剩余时间（秒），大于 0 时身上在烧
     public double burnTime = 0;
 
+    //着火时累计多久掉一次血
+    public double burnTick = 0;
+
     //岩浆里多久掉一次血
     public double lavaTick = 0;
+
+    //末影人碰到水多久掉一次血
+    public double waterTick = 0;
+
+    //末影人挨打后延迟传送的倒计时
+    public double tpTimer = 0;
+
+    //远程生物蓄力的进度，攒满就放一发
+    public double shootTimer = 0;
+
+    //远程攻击的阶段：0 待机，1 蓄力，2 连发
+    public int shootStage = 0;
+    //这一轮还剩几发
+    public int shotsLeft = 0;
+    //两轮攻击之间的冷却
+    public double shootCooldown = 0;
 
     //在水里时：往哪边上岸，以及多久重新找一次
     public int escapeDir = 0;
@@ -79,6 +128,18 @@ public class Mob {
 
         this.maxHealth = maxHealthOf(type);
         this.health = maxHealth;
+        this.fallPeakY = y;
+
+        //手里拿什么，按原版来
+        if (type == SKELETON) {
+            heldType = GameMap.BOW;                        // 骷髅：弓
+        } else if (type == WITHER_SKELETON) {
+            heldType = GameMap.stone_sword;                // 凋零骷髅：石剑
+        } else if (type == PIGLIN) {
+            heldType = GameMap.gold_sword;                 // 猪灵：金剑（弩暂时封存）
+        } else if (type == ZOMBIE) {
+            heldType = Math.random() < 0.5 ? GameMap.iron_sword : GameMap.iron_shovel;  // 僵尸：铁剑或铁锹
+        }
     }
 
     //会飞的怪：不受重力，就在 hoverY 附近上下浮动
@@ -111,6 +172,14 @@ public class Mob {
     //是炸死的还是被打死的，炸死的不掉东西
     public boolean exploded = false;
 
+    //亡灵生物：白天露天会被太阳烧
+    public boolean undead() {
+        return type == ZOMBIE || type == SKELETON || type == WITHER_SKELETON;
+    }
+
+    //晒太阳掉血的计时
+    public double sunTick = 0;
+
     //===== 近战挥击 =====
     //一次挥击的时长（秒）和出伤时刻（占时长的比例）
     public static final double ATTACK_TIME = 0.24;
@@ -120,11 +189,24 @@ public class Mob {
     public double attackCooldown = 0;  // 两次挥击之间的间隔
     public boolean attackDone = false; // 这一下是否已经出过伤
 
-    //会用拳头打的近战怪（蜘蛛没手，骷髅是远程）
+    //远程攻击的生物：骷髅（以后拿弩的猪灵也算）
+    public boolean ranged() {
+        return type == SKELETON;
+    }
+
+    //会是拳头打的近战怪（骷髅是远程）
     public boolean melee() {
         return type == ZOMBIE || type == PIGLIN
-                || type == WITHER_SKELETON || type == ENDERMAN;
+                || type == WITHER_SKELETON || type == ENDERMAN || type == SPIDER;
     }
+
+    //中立生物：不惹它就不动手
+    public boolean neutral() {
+        return type == PIGLIN || type == ENDERMAN || type == SPIDER;
+    }
+
+    //已经被激怒，会无视金盔甲直接追杀
+    public boolean angry = false;
 
     //身上还烧着，会主动往水里跑
     public boolean burning() {
@@ -165,57 +247,65 @@ public class Mob {
     }
 
     public double width() {
+        double w;
+
         switch (type) {
-            case COW: return 0.9;
-            case SHEEP: return 0.8;
-            case PIG: return 0.8;
+            case COW: w = 0.9; break;
+            case SHEEP: w = 0.8; break;
+            case PIG: w = 0.8; break;
             //人形怪比动物窄，原版是 0.6 格
-            case ZOMBIE: return 0.6;
-            case SKELETON: return 0.6;
-            case CREEPER: return 0.6;
-            case PIGLIN: return 0.6;
-            case ENDERMAN: return 0.6;
-            case WITHER_SKELETON: return 0.7;
+            case ZOMBIE: w = 0.6; break;
+            case SKELETON: w = 0.6; break;
+            case CREEPER: w = 0.6; break;
+            case PIGLIN: w = 0.6; break;
+            case ENDERMAN: w = 0.6; break;
+            case WITHER_SKELETON: w = 0.7; break;
             //蜘蛛是横着爬的，比别的宽
-            case SPIDER: return 1.4;
+            case SPIDER: w = 1.4; break;
             //恶魂个头大
-            case GHAST: return 1.6;
-            case BLAZE: return 0.6;
-            case SHULKER: return 1.0;
-            case WITHER: return 0.9;
-            case ENDER_DRAGON: return 3.0;
-            default: return 0.5;
+            case GHAST: w = 1.6; break;
+            case BLAZE: w = 0.6; break;
+            case SHULKER: w = 1.0; break;
+            case WITHER: w = 0.9; break;
+            case ENDER_DRAGON: w = 3.0; break;
+            default: w = 0.5; break;
         }
+
+        return baby ? w * 0.5 : w;
     }
 
     public double height() {
+        double h;
+
         switch (type) {
-            case COW: return 1.1;
-            case SHEEP: return 1.0;
-            case PIG: return 0.8;
-            case ZOMBIE: return 1.95;
-            case SKELETON: return 1.99;
-            case CREEPER: return 1.7;
-            case PIGLIN: return 1.95;
+            case COW: h = 1.1; break;
+            case SHEEP: h = 1.0; break;
+            case PIG: h = 0.8; break;
+            case ZOMBIE: h = 1.95; break;
+            case SKELETON: h = 1.99; break;
+            case CREEPER: h = 1.7; break;
+            case PIGLIN: h = 1.95; break;
             //末影人又高又瘦，将近三格
-            case ENDERMAN: return 2.9;
-            case WITHER_SKELETON: return 2.4;
-            case SPIDER: return 0.9;
-            case GHAST: return 2.4;
-            case BLAZE: return 1.8;
+            case ENDERMAN: h = 2.9; break;
+            case WITHER_SKELETON: h = 2.4; break;
+            case SPIDER: h = 0.9; break;
+            case GHAST: h = 2.4; break;
+            case BLAZE: h = 1.8; break;
             //潜影贝本来扁，这里拉高一倍才有立体感
-            case SHULKER: return 2.0;
-            case WITHER: return 3.5;
-            case ENDER_DRAGON: return 4.0;
-            default: return 0.85;
+            case SHULKER: h = 2.0; break;
+            case WITHER: h = 3.5; break;
+            case ENDER_DRAGON: h = 4.0; break;
+            default: h = 0.85; break;
         }
+
+        return baby ? h * 0.5 : h;
     }
 
     //走多快
     public double speed() {
         if (type == ZOMBIE || type == SKELETON) return 0.032;
         if (type == CREEPER) return 0.03;
-        if (type == SPIDER) return 0.045;
+        if (type == SPIDER) return 0.0225;
         if (type == PIGLIN) return 0.035;
         if (type == ENDERMAN) return 0.05;
         if (type == WITHER_SKELETON) return 0.034;

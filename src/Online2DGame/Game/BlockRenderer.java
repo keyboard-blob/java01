@@ -105,7 +105,8 @@ public final class BlockRenderer {
                 || isPlant(blockType)
                 || blockType == GameMap.LAVA
                 || blockType == GameMap.TORCH || blockType == GameMap.SAPLING_BLOCK
-                || blockType == GameMap.BIRCH_SAPLING_BLOCK;
+                || blockType == GameMap.BIRCH_SAPLING_BLOCK
+                || blockType == GameMap.FIRE;
     }
 
     public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
@@ -209,6 +210,17 @@ public final class BlockRenderer {
             if (torch != null && torch[layer] != null) {
                 int w = blockSize / 2;
                 g.drawImage(torch[layer], screenX + (blockSize - w) / 2, screenY, w, blockSize, null);
+            }
+            return;
+        }
+
+        //火：用火焰帧贴图铺满这一格，一直跳动画
+        if (blockType == GameMap.FIRE) {
+            BufferedImage[] frames = Textures.FIRE_FRAMES_A;
+
+            if (frames != null && frames.length > 0) {
+                int frame = (int) ((System.currentTimeMillis() / 90) % frames.length);
+                g.drawImage(frames[frame], screenX, screenY, blockSize, blockSize, null);
             }
             return;
         }

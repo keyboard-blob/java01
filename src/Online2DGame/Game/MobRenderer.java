@@ -31,6 +31,8 @@ public class MobRenderer {
     private static BufferedImage shulkerLid, shulkerBase, shulkerCore;
     private static BufferedImage blazeHead, blazeRod;
     private static BufferedImage ghastHead, ghastTentacle;
+    //恶魂张嘴瞪眼的那张，开火的时候用
+    private static BufferedImage ghastHeadShooting;
 
     //凋零：只要那张正面脸
     private static BufferedImage witherSkull;
@@ -181,6 +183,7 @@ public class MobRenderer {
         blazeRod = Textures.loadImage("res/mobs/blaze_rod.png");
 
         ghastHead = Textures.loadImage("res/mobs/ghast_head.png");
+        ghastHeadShooting = Textures.loadImage("res/mobs/ghast_head_shooting.png");
         ghastTentacle = Textures.loadImage("res/mobs/ghast_tentacle.png");
 
         witherSkull = Textures.loadImage("res/mobs/wither_skull.png");
@@ -423,6 +426,55 @@ public class MobRenderer {
         return out;
     }
 
+    //===== 按光照压暗：贴图跟着所在地的光变亮变暗 =====
+    private static final java.util.Map<BufferedImage, BufferedImage[]> LIGHT_CACHE
+            = new java.util.HashMap<>();
+
+    //当前画的东西所在位置的光，0~15，由外面每次画之前设置
+    private static int lightLevel = 15;
+
+    public static void setLightLevel(int level) {
+        if (level < 0) level = 0;
+        if (level > 15) level = 15;
+        lightLevel = level;
+    }
+
+    //一张贴图按当前光照压暗，按（原图，等级）缓存
+    public static BufferedImage applyLight(BufferedImage src) {
+        if (src == null || lightLevel >= 15) return src;
+
+        BufferedImage[] arr = LIGHT_CACHE.get(src);
+        if (arr == null) {
+            arr = new BufferedImage[16];
+            LIGHT_CACHE.put(src, arr);
+        }
+
+        BufferedImage out = arr[lightLevel];
+        if (out != null) return out;
+
+        //0 级最暗，15 级原样
+        double keep = 0.22 + 0.78 * lightLevel / 15.0;
+
+        out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                int argb = src.getRGB(x, y);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) continue;
+
+                int r = (int) Math.round(((argb >> 16) & 0xFF) * keep);
+                int gg = (int) Math.round(((argb >> 8) & 0xFF) * keep);
+                int b = (int) Math.round((argb & 0xFF) * keep);
+
+                out.setRGB(x, y, (a << 24) | (r << 16) | (gg << 8) | b);
+            }
+        }
+
+        arr[lightLevel] = out;
+        return out;
+    }
+
     //苦力怕蓄力时的白色混合量，0 正常，1 纯白
     private static double whiteMix = 0;
 
@@ -464,6 +516,7 @@ public class MobRenderer {
         if (img == null || w <= 0 || h <= 0) return;
 
         img = tintRed(img);
+        img = applyLight(img);
         img = tintWhite(img, whiteMix);
 
         if (flip) {
@@ -668,15 +721,26 @@ public class MobRenderer {
         double farArm = armForward ? ZOMBIE_ARM_LIFT * dir : -armSwing * dir;
         double nearArm = armForward ? ZOMBIE_ARM_LIFT * dir : armSwing * dir;
 
-        //挥击：前四成时间抬手，剩下的时间砸下来
+        //挥击：猪灵和末影人跟史蒂夫一样是正弦弧
+        //僵尸和凋零骷髅手臂本来就举着，走「抬手→砸下」
         if (m.attackTimer > 0) {
             double p = m.attackTimer / Mob.ATTACK_TIME;
 
             double swingArc;
-            if (p < 0.45) swingArc = 85 * (p / 0.45);                   // 抬手，往上举
-            else swingArc = 85 - 125 * ((p - 0.45) / 0.55);             // 砸下，落到原位以下
+            if (m.type == Mob.PIGLIN || m.type == Mob.ENDERMAN) {
+                swingArc = Math.sin(p * Math.PI) * 55;                    // 史蒂夫那套
+            } else {
+                if (p < 0.45) swingArc = 85 * (p / 0.45);                 // 抬手
+                else swingArc = 85 - 125 * ((p - 0.45) / 0.55);           // 砸下
+            }
 
             nearArm += swingArc * dir;
+        }
+
+        //拉弓瞄准：两只手都举起来指向目标
+        if (m.aiming) {
+            farArm = m.aimArm;
+            nearArm = m.aimArm;
         }
 
         //两条腿站在同一个位置，近侧后画把远侧盖住
@@ -693,8 +757,18 @@ public class MobRenderer {
             drawSprite(g, arm, cx - spineW / 2, shoulderY, spineW, bodyH, m.facingLeft);
         }
 
+        //朝左的时候，右手在身体后面，武器先画在身体下面
+        if (m.facingLeft && m.heldType != 0) {
+            drawMobHeld(g, m, cx, shoulderY, armLen, nearArm, u);
+        }
+
         //身体
         drawSprite(g, body, cx - bodyW / 2, shoulderY, bodyW, bodyH, m.facingLeft);
+
+        //朝右的时候，武器先画在身体上面，再让近侧的手臂压住握把
+        if (!m.facingLeft && m.heldType != 0) {
+            drawMobHeld(g, m, cx, shoulderY, armLen, nearArm, u);
+        }
 
         //近侧的臂和腿
         drawLimb(g, arm, cx, shoulderY, armW, armLen, nearArm, m.facingLeft);
@@ -708,6 +782,47 @@ public class MobRenderer {
     private static void drawLimb(Graphics g, BufferedImage img, int cx, int pivotY,
                                  int limbW, int limbH, double angleDeg, boolean flip) {
         drawLeg(g, img, cx - limbW / 2, pivotY, limbW, limbH, flip, angleDeg);
+    }
+
+    //手里拿的武器：从肩关节算到手的位置，再斜着放，跟玩家一套算法
+    private static void drawMobHeld(Graphics g, Mob m, int cx, int shoulderY,
+                                    int armLen, double armAngle, double unit) {
+        int held = m.heldType;
+        if (held == 0) return;
+
+        int size = (int) Math.round(PlayerRenderer.heldUnits(held) * unit);
+
+        double rad = Math.toRadians(armAngle);
+        double handX = cx - Math.sin(rad) * armLen;
+        double handY = shoulderY + Math.cos(rad) * armLen;
+
+        //拉弓瞄准：弓直接指向目标方向，不再按普通持握摆
+        if (m.aiming) {
+            PlayerRenderer.drawHeldItem(g, held, (int) handX, (int) handY, size,
+                    false, m.aimArrow + 135, m.aimPull, true);
+            return;
+        }
+
+        //弓弩有锚点，抓在手上就行，不再往前推
+        boolean anchored = held == GameMap.BOW || held == GameMap.CROSSBOW;
+
+        //只有僵尸和凋零骷髅的武器收得靠近身体，别的怪保持原样
+        boolean zombieLike = m.type == Mob.ZOMBIE || m.type == Mob.WITHER_SKELETON;
+        if (!anchored) {
+            handX += (m.facingLeft ? -1 : 1) * size * (zombieLike ? -0.05 : 0.325);
+        }
+
+        //朝右用 -45，朝左用 +45
+        double baseAngle = m.facingLeft ? 45 : -45;
+        double angle = baseAngle + armAngle * 0.5;
+
+        //僵尸和凋零骷髅的武器再往上抬一点，并朝身体方向转 45 度
+        if (zombieLike) {
+            handY -= size * 0.35;
+            angle += m.facingLeft ? 45 : -45;
+        }
+
+        PlayerRenderer.drawHeldItem(g, held, (int) handX, (int) handY, size, m.facingLeft, angle);
     }
 
     //苦力怕：方块身子加四条短腿，头就是那张标志性的脸
@@ -971,8 +1086,11 @@ public class MobRenderer {
                     m.facingLeft, swing);
         }
 
-        //头压在最上面
-        drawSprite(g, ghastHead, cx - headS / 2, headTop, headS, headS, m.facingLeft);
+        //头压在最上面。开火状态换瞪眼张嘴的那张
+        BufferedImage face = (m.shootStage > 0 && ghastHeadShooting != null)
+                ? ghastHeadShooting : ghastHead;
+
+        drawSprite(g, face, cx - headS / 2, headTop, headS, headS, m.facingLeft);
     }
 
     //凋零：正面朝着玩家，三张骷髅脸 + 肩杠 + 脊椎 + 肋骨

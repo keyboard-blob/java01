@@ -84,6 +84,16 @@ public class Crafting {
             new Recipe(new String[]{"DD ", "DS ", " S "}, GameMap.diamond_axe, 1, false),
             new Recipe(new String[]{" D ", " S ", " S "}, GameMap.diamond_shovel, 1, false),
             new Recipe(new String[]{" D ", " D ", " S "}, GameMap.diamond_sword, 1, false),
+
+            //弓：三根木棍三根线
+            new Recipe(new String[]{" ST", "S T", " ST"}, GameMap.BOW, 1, false),
+            //箭：燧石 + 木棍 + 羽毛，一次四支
+            new Recipe(new String[]{"F", "S", "E"}, GameMap.ARROW, 4, false),
+            //打火石：铁锭 + 燧石（镜像也认）
+            new Recipe(new String[]{"IF"}, GameMap.FLINT_AND_STEEL, 1, false),
+            //羊毛：四根线
+            new Recipe(new String[]{"TT", "TT"}, GameMap.WOOL, 1, false),
+            //弩暂时封存，先不放配方
     };
 
     //把格子摆的东西拿去比对，能合成就返回产物
@@ -136,9 +146,12 @@ public class Crafting {
         if (type == GameMap.BIRCH_WOOD) return 'W';
 
         if (type == GameMap.WHEAT_ITEM) return 'H';
+        if (type == GameMap.STRING) return 'T';
         if (type == GameMap.BONE) return 'B';
         if (type == GameMap.BONE_MEAL) return 'M';
         if (type == GameMap.BONE_BLOCK) return 'K';
+        if (type == GameMap.FLINT) return 'F';
+        if (type == GameMap.FEATHER) return 'E';
         //圆石、石头、板岩在配方里当同一种材料
         if (type == GameMap.STONE || type == GameMap.COBBLESTONE
                 || type == GameMap.DEEPSLATE) return 'R';

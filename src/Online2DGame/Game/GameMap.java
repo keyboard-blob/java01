@@ -95,8 +95,14 @@ public class GameMap {
     //小麦，生长阶段单独记
     public static final int WHEAT = 52;
 
+    //火：透明、会蔓延、能照亮
+    public static final int FIRE = 53;
+
+    //砂砾：跟沙子一样会往下掉
+    public static final int GRAVEL = 54;
+
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = WHEAT;
+    public static final int LAST_BLOCK = GRAVEL;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -201,6 +207,20 @@ public class GameMap {
     public static final int DRAGON_EGG = 200;
     public static final int CARROT = 201;
     public static final int POTATO = 202;
+    public static final int BOW = 203;
+    public static final int CROSSBOW = 204;
+    public static final int FLINT_AND_STEEL = 205;
+    public static final int FLINT = 206;
+
+    //熟肉
+    public static final int COOKED_BEEF = 207;
+    public static final int COOKED_PORKCHOP = 208;
+    public static final int COOKED_MUTTON = 209;
+    public static final int COOKED_CHICKEN = 210;
+
+    //桶
+    public static final int WATER_BUCKET = 211;
+    public static final int LAVA_BUCKET = 212;
 
     //四套护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
@@ -450,6 +470,68 @@ public class GameMap {
                     && above != WATER && above != LAVA;
 
             if (covered) map[x][y][layer] = DIRT;
+        }
+
+        //火：往周围的可燃方块上蔓延
+        if (here == FIRE) {
+            spreadFire(x, y, layer, rand);
+            return;
+        }
+
+        //火下面那一格被抽中：可燃的就烧成灰，不可燃的只把火弄灭
+        if (y > 0 && map[x][y - 1][layer] == FIRE) {
+            if (isBurnable(here)) {
+                map[x][y][layer] = AIR;
+                map[x][y - 1][layer] = AIR;
+                lightDirty = true;
+            } else {
+                map[x][y - 1][layer] = AIR;
+                lightDirty = true;
+            }
+        }
+
+        //岩浆也会引燃边上能烧的东西
+        if (here == LAVA) {
+            spreadFire(x, y, layer, rand);
+        }
+    }
+
+    //往 x、y、z 相邻的可燃方块上引火
+    //z 方向就是同一坐标的另一层
+    private void spreadFire(int x, int y, int layer, java.util.Random rand) {
+        //每次随机刻不是必烧，给个几率，不然会瞬间烧光
+        if (rand.nextDouble() > 0.35) return;
+
+        int height = map[0].length;
+
+        int[][] dirs = {
+                {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+        };
+
+        for (int[] d : dirs) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+
+            if (nx < 0 || nx >= map.length || ny < 0 || ny >= height) continue;
+
+            for (int l = 0; l < 3; l++) {
+                if (!isBurnable(map[nx][ny][l])) continue;
+                if (ny <= 0 || map[nx][ny - 1][l] != AIR) continue;
+
+                map[nx][ny - 1][l] = FIRE;
+                lightDirty = true;
+            }
+        }
+
+        //同一坐标上下层的可燃方块也点着
+        for (int l = Math.max(0, layer - 1); l <= Math.min(2, layer + 1); l++) {
+            if (l == layer) continue;
+
+            if (!isBurnable(map[x][y][l])) continue;
+            if (y <= 0 || map[x][y - 1][l] != AIR) continue;
+
+            map[x][y - 1][l] = FIRE;
+            lightDirty = true;
         }
     }
     //拿骨粉催树苗：45% 概率推进一阶，空间不够就白撒
@@ -954,6 +1036,14 @@ public class GameMap {
         return type >= AIR && type <= LAST_BLOCK;
     }
 
+    //能不能当燃料烧：木头、木板、工作台、树叶
+    public static boolean isBurnable(int block) {
+        return block == WOOD || block == BIRCH_WOOD
+                || block == PLANKS || block == BIRCH_PLANKS
+                || block == CRAFTING_TABLE
+                || block == LEAVES || block == BIRCH_LEAVES;
+    }
+
     //工具耐久，原版木 59、石 131，其他东西返回 0
     public static int toolDurability(int type) {
         if (type == wooden_pickaxe || type == wooden_axe || type == wooden_shovel || type == wooden_sword) return 59;
@@ -981,6 +1071,14 @@ public class GameMap {
     //工具不能叠，一格一个
     public static boolean isTool(int type) {
         return toolDurability(type) > 0;
+    }
+
+    //物品的耐久上限：弓 384、弩 465 是原版的，其它按工具表
+    public static int itemDurability(int type) {
+        if (type == BOW) return 384;
+        if (type == CROSSBOW) return 465;
+        if (type == FLINT_AND_STEEL) return 64;
+        return toolDurability(type);
     }
 
 
@@ -1061,6 +1159,9 @@ public class GameMap {
         //再往石头里撒矿
         generateOres(new Random());
 
+        //矿洞里偶尔有一小堆砂砾
+        generateGravelPatches(new Random());
+
         //再在地形上挖湖：每格小概率起一个，宽度和深度都随机
         Random lakeRand = new Random();
         for (int x = 12; x < mapWidth - 12; x++) {
@@ -1069,7 +1170,7 @@ public class GameMap {
             int half = 2 + lakeRand.nextInt(9);
             int maxDepth = 3 + lakeRand.nextInt(4);
 
-            generateLake(x, half, maxDepth);
+            generateLake(x, half, maxDepth, lakeRand);
 
             //挖完跳过去，免得几个湖叠在一起
             x += half * 2;
@@ -1438,6 +1539,44 @@ public class GameMap {
         return 0.35 * Math.exp(-d * d);
     }
 
+    //矿洞里偶尔有一小堆砂砾，7~8 个，铺在洞底
+    private void generateGravelPatches(Random rand) {
+        int mapH = map[0].length;
+
+        for (int x = 8; x < map.length - 8; x++) {
+            for (int y = 4; y < mapH - 4; y++) {
+                //只找地下的洞底：这格是空气、下面是实心，而且在地表以下
+                if (map[x][y][0] != AIR) continue;
+                if (y <= surfaceHig[x] + 2) continue;
+                if (map[x][y + 1][0] == AIR) continue;
+                if (map[x][y + 1][0] == WATER || map[x][y + 1][0] == LAVA) continue;
+
+                //很小的概率
+                if (rand.nextDouble() >= 0.0012) continue;
+
+                int total = 7 + rand.nextInt(2);
+                int placed = 0;
+
+                //顺着洞底往旁边铺几列，铺够就停
+                for (int dx = 0; dx < 12 && placed < total; dx++) {
+                    int xx = x + dx;
+                    if (xx >= map.length) break;
+
+                    for (int yy = y - 2; yy <= y + 2; yy++) {
+                        if (yy <= surfaceHig[xx] + 2 || yy + 1 >= mapH) continue;
+                        if (map[xx][yy][0] != AIR) continue;
+                        if (map[xx][yy + 1][0] == AIR) continue;
+                        if (map[xx][yy + 1][0] == WATER || map[xx][yy + 1][0] == LAVA) continue;
+
+                        map[xx][yy][0] = GRAVEL;
+                        placed++;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     //从一点开始挖一条洞：够长、够高，偶尔把背景层也挖穿，做出纵深
     private void carveCave(int startX, int startY, Random rand) {
         int mapH = map[0].length;
@@ -1489,7 +1628,7 @@ public class GameMap {
     }
 
         //在地形上挖一个湖：湖面平，岸边做成缓坡，每列最多差一格，走得上走得过
-    private void generateLake(int centerX, int half, int maxDepth) {
+    private void generateLake(int centerX, int half, int maxDepth, Random rand) {
         int[] original = surfaceHig.clone();
 
         //宽度超过 16 格算大湖，湖底和岸边换成沙子
@@ -1603,6 +1742,21 @@ public class GameMap {
                     //背景层跟着铺一层沙，再往后那层还是泥土
                     if (map[x][y][1] == DIRT) {
                         map[x][y][1] = SAND;
+                    }
+                }
+            }
+        }
+
+        //6. 有沙滩的大湖有 35% 的几率整片换成砂砾：沙滩、湖底的沙子都换，各层都换
+        if (sandy && rand.nextDouble() < 0.35) {
+            for (int x = centerX - half - 3; x <= centerX + half + 3; x++) {
+                if (x < 0 || x >= map.length) continue;
+
+                for (int y = 0; y < map[0].length; y++) {
+                    for (int layer = 0; layer < LAYER_COUNT; layer++) {
+                        if (map[x][y][layer] == SAND) {
+                            map[x][y][layer] = GRAVEL;
+                        }
                     }
                 }
             }
@@ -1752,6 +1906,23 @@ public class GameMap {
     }
 
     //玩家走远了，光照窗口也要跟着挪
+    //天空光照强度，白天 15，夜里调低
+    private int skyLight = 15;
+
+    public int getSkyLight() {
+        return skyLight;
+    }
+
+    public void setSkyLight(int level) {
+        if (level < 0) level = 0;
+        if (level > 15) level = 15;
+
+        if (level != skyLight) {
+            skyLight = level;
+            markLightDirty();
+        }
+    }
+
     public void markLightDirty() {
         lightDirty = true;
     }
@@ -1769,7 +1940,7 @@ public class GameMap {
 
     //光是不是挡住：空气和火把透，水叶子和方块挡一部分
     private boolean blocksLight(int blockType) {
-        return blockType != AIR && blockType != TORCH;
+        return blockType != AIR && blockType != TORCH && blockType != FIRE;
     }
 
     //每格透光要扣多少，水扣得多一点
@@ -1798,14 +1969,21 @@ public class GameMap {
 
         java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
 
-        //天空光：这一块的露天格子直接给满
+        //天空光：露天格子按当前天空光强度给；比地表低的地方越深越暗
         for (int x = fromX; x <= toX; x++) {
+            int surface = surfaceHig[x];
+
             for (int y = 0; y <= toY; y++) {
                 if (blocksLight(map[x][y][0])) break;
 
                 if (y >= fromY) {
-                    light[x][y] = 15;
-                    queue.add(new int[]{x, y, 15});
+                    //地下的露天处（比如竖井）也跟着深度变暗，和别的光一样一格少一点
+                    int depth = y - surface;
+                    int level = depth <= 0 ? skyLight : skyLight - depth;
+                    if (level < 0) level = 0;
+
+                    light[x][y] = level;
+                    if (level > 1) queue.add(new int[]{x, y, level});
                 }
             }
         }
@@ -1816,7 +1994,7 @@ public class GameMap {
                 int here = map[x][y][0];
 
                 boolean burning = litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
-                if (here != TORCH && here != LAVA && !burning) continue;
+                if (here != TORCH && here != LAVA && here != FIRE && !burning) continue;
 
                 light[x][y] = 15;
                 queue.add(new int[]{x, y, 15});
