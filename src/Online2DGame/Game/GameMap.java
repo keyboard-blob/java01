@@ -1,6 +1,7 @@
 package Online2DGame.Game;
 
 import java.util.Random;
+import java.util.function.BiConsumer;
 
 //地图数据，五层方块，地形和树都在构造里生成
 public class GameMap implements java.io.Serializable {
@@ -1135,6 +1136,12 @@ public class GameMap implements java.io.Serializable {
 
 
     public GameMap(int mapWidth, int mapHeigh) {
+        this(mapWidth, mapHeigh, null);
+    }
+
+    //progress 是生成进度回调，后台线程生成时用来更新进度界面
+    public GameMap(int mapWidth, int mapHeigh, BiConsumer<Integer, String> progress) {
+        report(progress, 2, "正在铺地形...");
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
@@ -1188,8 +1195,12 @@ public class GameMap implements java.io.Serializable {
             }
         }
 
+        report(progress, 18, "正在铺深层板岩...");
+
         //地形铺完，先把深层板岩铺上，交界线随机游走，不会一马平川
         layDeepslate(new Random());
+
+        report(progress, 26, "正在挖矿洞...");
 
         //再挖矿洞：越深越容易撞上，深的过头又慢慢变少
         Random caveRand = new Random();
@@ -1202,17 +1213,27 @@ public class GameMap implements java.io.Serializable {
             carveCave(x, surfaceHig[x] + depth, caveRand);
         }
 
+        report(progress, 44, "正在种草和花...");
+
         //草方块上撒点草和蕨
         generatePlants(new Random());
+
+        report(progress, 50, "正在灌岩浆...");
 
         //洞挖完了，先在深坑底部积点岩浆
         generateLava(new Random());
 
+        report(progress, 57, "正在撒矿脉...");
+
         //再往石头里撒矿
         generateOres(new Random());
 
+        report(progress, 72, "正在撒砂砾...");
+
         //矿洞里偶尔有一小堆砂砾
         generateGravelPatches(new Random());
+
+        report(progress, 78, "正在挖湖泊...");
 
         //再在地形上挖湖：每格小概率起一个，宽度和深度都随机
         Random lakeRand = new Random();
@@ -1228,8 +1249,12 @@ public class GameMap implements java.io.Serializable {
             x += half * 2;
         }
 
+        report(progress, 90, "正在清理浮空植物...");
+
         //湖把地形挖掉了，留下来的草和蕨得清一遍
         fixFloatingPlants();
+
+        report(progress, 94, "正在种树...");
 
         //每隔几格掷一次骰子，掷中了就长一棵
         Random treeRand = new Random();
@@ -1250,6 +1275,12 @@ public class GameMap implements java.io.Serializable {
                 }
             }
         }
+
+        report(progress, 100, "地形生成完成");
+    }
+
+    private static void report(BiConsumer<Integer, String> progress, int percent, String message) {
+        if (progress != null) progress.accept(percent, message);
     }
 
     //旧存档只有四层，读进来的时候在最外边补一层空的
@@ -2118,6 +2149,15 @@ public class GameMap implements java.io.Serializable {
     public int getSurfaceHeight(int x) {
         if (x < 0 || x >= surfaceHig.length) return surfaceHig.length / 2;
         return surfaceHig[x];
+    }
+
+    //地图的实际宽高，读旧存档时要跟着存档的尺寸走
+    public int getMapWidth() {
+        return map.length;
+    }
+
+    public int getMapHeight() {
+        return map.length == 0 ? 0 : map[0].length;
     }
 
     //越界当作实心，调用方就不用每次判边界

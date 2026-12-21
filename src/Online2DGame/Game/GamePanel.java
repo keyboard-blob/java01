@@ -20,8 +20,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int currentLayer = 0;
     private int mouseX;
     private int mouseY;
-    private int mapWidth = 1000;
-    private int mapHeigh = 100;
+    private int mapWidth = 2000;
+    private int mapHeigh = 319;
     private int blockSize = 30;
     private int playerWidth = (int) (0.5 * blockSize);
     private int playerHeight = (int) (1.9 * blockSize);
@@ -51,8 +51,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //第一帧或者重生时，镜头直接跳到位，不做缓动
     private boolean cameraSnapped = false;
     //出生点放在世界正中间
-    private final int SPAWN_X = mapWidth / 2;
-    private double playerX = SPAWN_X;
+    private double playerX = 0;
     //被击退时残留的水平速度，每帧衰减
     private double playerKnockX = 0;
     private double playerY = 3;
@@ -274,7 +273,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //16毫秒一帧，先更新再重画
     public GamePanel() {
-        this(null);
+        this((GameSave) null);
     }
 
     //从存档读进来；save 是 null 就是新开一个世界
@@ -283,12 +282,27 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             gameMap = new GameMap(mapWidth, mapHeigh);
         }
 
+        initPanel(save == null, save);
+    }
+
+    //地图已经在后台生成好了，直接拿来建面板
+    public GamePanel(GameMap preparedMap) {
+        gameMap = preparedMap;
+        initPanel(true, null);
+    }
+
+    private void initPanel(boolean newWorld, GameSave save) {
+        if (gameMap != null) {
+            mapWidth = gameMap.getMapWidth();
+            mapHeigh = gameMap.getMapHeight();
+        }
+
         Textures.loadImages();
         Textures.scaleBlockImages(blockSize);
 
         PlayerRenderer.load("res/player/steve.png");
 
-        if (save == null) {
+        if (newWorld) {
             //出生点贴到地表上，别从半空往下掉
             setSpawnOnGround();
 
@@ -313,6 +327,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         });
         gameTimer.start();
+    }
+
+    //新世界生成完先停一下，等存档写完再开始跑
+    public void stopGameTimer() {
+        if (gameTimer != null) gameTimer.stop();
+    }
+
+    public void startGameTimer() {
+        if (gameTimer != null) gameTimer.start();
     }
 
     //新开局的初始物品
@@ -348,7 +371,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void applySave(GameSave save) {
         gameMap = save.map;
         //旧存档只有四层，补上最外边那层空的
-        if (gameMap != null) gameMap.ensureLayerCount();
+        if (gameMap != null) {
+            gameMap.ensureLayerCount();
+            //地图宽高跟着存档走，旧世界还是旧尺寸
+            mapWidth = gameMap.getMapWidth();
+            mapHeigh = gameMap.getMapHeight();
+        }
 
         playerX = save.playerX;
         playerY = save.playerY;
@@ -411,7 +439,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //把当前进度打包成一份存档
-    private GameSave toSave() {
+    GameSave toSave() {
         GameSave s = new GameSave();
 
         s.name = saveName;
@@ -2022,8 +2050,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //把玩家放到出生点那一列的地表上
     private void setSpawnOnGround() {
-        playerX = SPAWN_X;
-        playerY = gameMap.getSurfaceHeight(SPAWN_X);
+        int spawnX = mapWidth / 2;
+        playerX = spawnX;
+        playerY = gameMap.getSurfaceHeight(spawnX);
         velocityY = 0;
         fallPeakY = playerY;
 

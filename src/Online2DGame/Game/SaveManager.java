@@ -1,12 +1,16 @@
 package Online2DGame.Game;
 
 import java.io.File;
+import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 //存档的读写：一个世界一个文件夹，存在 saves/<世界名>/world.dat
 public class SaveManager {
@@ -16,19 +20,46 @@ public class SaveManager {
 
     //列出现有的所有存档，最近玩过的排最前面
     public static List<GameSave> listSaves() {
+        return listSaves(null);
+    }
+
+    //progress 是逐个读存档文件的合计进度
+    public static List<GameSave> listSaves(BiConsumer<Integer, String> progress) {
         List<GameSave> list = new ArrayList<>();
+        List<File> files = new ArrayList<>();
 
         File root = new File(ROOT);
         File[] dirs = root.listFiles();
 
-        if (dirs == null) return list;
+        if (dirs != null) {
+            for (File dir : dirs) {
+                if (!dir.isDirectory()) continue;
 
-        for (File dir : dirs) {
-            if (!dir.isDirectory()) continue;
-
-            GameSave save = readFile(new File(dir, FILE_NAME));
-            if (save != null) list.add(save);
+                File file = new File(dir, FILE_NAME);
+                if (file.isFile()) files.add(file);
+            }
         }
+
+        long total = 0;
+        for (File file : files) total += file.length();
+        final long totalBytes = total;
+
+        long done = 0;
+        for (File file : files) {
+            final long base = done;
+            final long length = file.length();
+
+            GameSave save = readFile(file, progress == null ? null : (p, m) -> {
+                double part = length <= 0 ? 0 : length * p / 92.0;
+                int overall = (int) Math.min(95, (base + part) * 95 / Math.max(1, totalBytes));
+                progress.accept(overall, "正在读取存档列表...");
+            });
+
+            if (save != null) list.add(save);
+            done += length;
+        }
+
+        if (progress != null) progress.accept(100, "世界列表读取完成");
 
         list.sort((a, b) -> Long.compare(b.lastPlayed, a.lastPlayed));
         return list;
@@ -36,20 +67,34 @@ public class SaveManager {
 
     //按名字读存档，读不出来就返回 null
     public static GameSave read(String name) {
-        return readFile(new File(worldDir(name), FILE_NAME));
+        return read(name, null);
+    }
+
+    //progress 是读取进度回调，按已读字节算
+    public static GameSave read(String name, BiConsumer<Integer, String> progress) {
+        return readFile(new File(worldDir(name), FILE_NAME), progress);
     }
 
     //把存档写进对应的文件夹，成功返回 true
     public static boolean write(GameSave data) {
+        return write(data, null);
+    }
+
+    //progress 是写盘进度回调，按大致估算的存档大小算
+    public static boolean write(GameSave data, BiConsumer<Integer, String> progress) {
         if (data == null || data.name == null) return false;
 
         File dir = worldDir(data.name);
         dir.mkdirs();
 
         File file = new File(dir, FILE_NAME);
+        long estimate = estimateSize(data);
 
-        try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(file))) {
+        try (CountingOutputStream cout = new CountingOutputStream(
+                new FileOutputStream(file), estimate, progress);
+             ObjectOutputStream out = new ObjectOutputStream(cout)) {
             out.writeObject(data);
+            out.flush();
             return true;
         } catch (Exception e) {
             return false;
@@ -62,6 +107,53 @@ public class SaveManager {
         if (!dir.isDirectory()) return false;
 
         return deleteDir(dir);
+    }
+
+    //这个名字是不是已经被某个存档占了
+    public static boolean nameTaken(String name) {
+        return worldDir(name).exists();
+    }
+
+    //除了某个旧名字以外，新名字有没有被占
+    public static boolean nameTaken(String name, String exceptName) {
+        File dir = worldDir(name);
+        if (!dir.exists()) return false;
+
+        if (exceptName != null
+                && dir.getAbsoluteFile().equals(worldDir(exceptName).getAbsoluteFile())) {
+            return false;
+        }
+        return true;
+    }
+
+    //修改世界名字：把存档写到新名字的文件夹，成功后删掉旧的
+    public static boolean rename(GameSave data, String newName) {
+        return rename(data, newName, null);
+    }
+
+    public static boolean rename(GameSave data, String newName, BiConsumer<Integer, String> progress) {
+        if (data == null || data.name == null || newName == null) return false;
+
+        String trimmed = newName.trim();
+        if (trimmed.isEmpty()) return false;
+
+        File oldDir = worldDir(data.name);
+        File newDir = worldDir(trimmed);
+
+        if (newDir.getAbsoluteFile().equals(oldDir.getAbsoluteFile())) return false;
+        if (newDir.exists()) return false;
+
+        String oldName = data.name;
+        data.name = trimmed;
+
+        boolean ok = write(data, progress);
+        if (!ok) {
+            data.name = oldName;
+            return false;
+        }
+
+        deleteDir(oldDir);
+        return true;
     }
 
     //新建世界时重名就在后面加 (2)(3)...
@@ -95,14 +187,107 @@ public class SaveManager {
     }
 
     private static GameSave readFile(File file) {
+        return readFile(file, null);
+    }
+
+    private static GameSave readFile(File file, BiConsumer<Integer, String> progress) {
         if (!file.isFile()) return null;
 
-        try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(file))) {
+        long total = file.length();
+
+        try (CountingInputStream cin = new CountingInputStream(
+                new FileInputStream(file), total, progress);
+             ObjectInputStream in = new ObjectInputStream(cin)) {
             Object obj = in.readObject();
             if (obj instanceof GameSave) return (GameSave) obj;
             return null;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    //每列 5 层方块+5 层水位，序列化时每格大约占到 60 字节，粗估一下够进度条用
+    private static long estimateSize(GameSave data) {
+        long cells = 0;
+        if (data != null && data.map != null) {
+            cells = (long) data.map.getMapWidth() * data.map.getMapHeight();
+        }
+        return Math.max(1024L, cells * 60L + 2L * 1024 * 1024);
+    }
+
+    //读的时候数已经读了多少字节
+    private static final class CountingInputStream extends FilterInputStream {
+        private final long total;
+        private final BiConsumer<Integer, String> progress;
+        private long read = 0;
+        private int lastPercent = -1;
+
+        CountingInputStream(java.io.InputStream in, long total, BiConsumer<Integer, String> progress) {
+            super(in);
+            this.total = total;
+            this.progress = progress;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) advance(1);
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) advance(n);
+            return n;
+        }
+
+        private void advance(int n) {
+            read += n;
+            if (progress == null || total <= 0) return;
+
+            int p = (int) Math.min(92, read * 92 / total);
+            if (p != lastPercent) {
+                lastPercent = p;
+                progress.accept(p, "正在读取存档...");
+            }
+        }
+    }
+
+    //写的时候数已经写了多少字节
+    private static final class CountingOutputStream extends FilterOutputStream {
+        private final long estimate;
+        private final BiConsumer<Integer, String> progress;
+        private long written = 0;
+        private int lastPercent = -1;
+
+        CountingOutputStream(java.io.OutputStream out, long estimate, BiConsumer<Integer, String> progress) {
+            super(out);
+            this.estimate = estimate;
+            this.progress = progress;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            out.write(b);
+            advance(1);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+            advance(len);
+        }
+
+        private void advance(int n) {
+            written += n;
+            if (progress == null || estimate <= 0) return;
+
+            int p = (int) Math.min(95, written * 95 / estimate);
+            if (p != lastPercent) {
+                lastPercent = p;
+                progress.accept(p, "正在保存世界...");
+            }
         }
     }
 

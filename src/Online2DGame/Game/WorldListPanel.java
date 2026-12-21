@@ -10,6 +10,11 @@ import java.util.List;
 public class WorldListPanel extends MenuPanel {
 
     public WorldListPanel() {
+        this(SaveManager.listSaves());
+    }
+
+    //saves 由 GameApp 在后台读好再传进来
+    public WorldListPanel(List<GameSave> saves) {
         setLayout(new BorderLayout(0, 10));
         setBorder(BorderFactory.createEmptyBorder(20, 34, 20, 34));
 
@@ -22,7 +27,7 @@ public class WorldListPanel extends MenuPanel {
         list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
         list.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
 
-        List<GameSave> saves = SaveManager.listSaves();
+        if (saves == null) saves = java.util.Collections.emptyList();
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm");
 
         if (saves.isEmpty()) {
@@ -73,34 +78,42 @@ public class WorldListPanel extends MenuPanel {
         open.addActionListener(e -> GameApp.loadWorld(save.name));
         row.add(open, BorderLayout.CENTER);
 
+        JPanel actions = new JPanel();
+        actions.setOpaque(false);
+        actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
+
+        JButton edit = button("修改");
+        edit.setFont(new Font("微软雅黑", Font.PLAIN, 14));
+        edit.setPreferredSize(new Dimension(84, 56));
+        edit.setMaximumSize(new Dimension(84, 56));
+        edit.addActionListener(e -> GameApp.showEditWorld(save));
+        actions.add(edit);
+        actions.add(Box.createHorizontalStrut(8));
+
         JButton del = button("删除");
         del.setFont(new Font("微软雅黑", Font.PLAIN, 14));
         del.setPreferredSize(new Dimension(84, 56));
         del.setMaximumSize(new Dimension(84, 56));
         del.addActionListener(e -> deleteWorld(save));
-        row.add(del, BorderLayout.EAST);
+        actions.add(del);
+
+        row.add(actions, BorderLayout.EAST);
 
         return row;
     }
 
     private void deleteWorld(GameSave save) {
-        int r = JOptionPane.showConfirmDialog(this,
+        boolean yes = StyledDialog.confirm(this, "删除世界",
                 "确定要删除存档「" + save.name + "」吗？删了就找不回来了。",
-                "删除世界", JOptionPane.YES_NO_OPTION);
+                "删除", "取消");
 
-        if (r == JOptionPane.YES_OPTION) {
+        if (yes) {
             SaveManager.delete(save.name);
             GameApp.showWorldList();     // 刷新列表
         }
     }
 
     private void createWorld() {
-        String input = JOptionPane.showInputDialog(this, "给新世界起个名字：",
-                "创建新的世界", JOptionPane.QUESTION_MESSAGE);
-
-        if (input == null) return;       // 取消了
-
-        String name = SaveManager.uniqueName(input);
-        GameApp.startNewWorld(name);
+        GameApp.showCreateWorld();
     }
 }

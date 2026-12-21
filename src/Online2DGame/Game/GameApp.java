@@ -3,12 +3,20 @@ package Online2DGame.Game;
 import javax.swing.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.List;
 
 //程序入口：主菜单 -> 存档列表 -> 进游戏
 public class GameApp {
 
     //游戏名，想换就改这一处
     public static final String GAME_TITLE = "方寸世界";
+
+    //世界尺寸：高度固定，宽度由玩家在 500~2000 之间选
+    public static final int WORLD_HEIGHT = 319;
+    public static final int MIN_WORLD_WIDTH = 500;
+    public static final int MAX_WORLD_WIDTH = 2000;
+    public static final int DEFAULT_WORLD_WIDTH = 2000;
 
     private static JFrame frame;
 
@@ -19,7 +27,7 @@ public class GameApp {
     public static void launch() {
         frame = new JFrame(GAME_TITLE);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(612, 635);
+        frame.setSize(1152, 720);
         frame.setLocationRelativeTo(null);
 
         //关窗口前把当前世界存一下
@@ -41,34 +49,175 @@ public class GameApp {
     }
 
     public static void showWorldList() {
-        show(new WorldListPanel());
+        ProgressPanel progress = new ProgressPanel("单人游戏", "正在读取存档列表...");
+        show(progress);
+
+        Thread worker = new Thread(() -> {
+            List<GameSave> saves;
+
+            try {
+                saves = SaveManager.listSaves((percent, message) ->
+                        SwingUtilities.invokeLater(() -> progress.setProgress(percent, message)));
+            } catch (Throwable t) {
+                saves = new ArrayList<>();
+            }
+
+            final List<GameSave> loaded = saves;
+
+            SwingUtilities.invokeLater(() -> {
+                progress.setProgress(100, "完成");
+                show(new WorldListPanel(loaded));
+            });
+        }, "world-list");
+
+        worker.setDaemon(true);
+        worker.start();
     }
 
     public static void showSettings() {
         show(new SettingsPanel());
     }
 
+    public static void showCreateWorld() {
+        show(new CreateWorldPanel());
+    }
+
+    public static void showEditWorld(GameSave save) {
+        show(new EditWorldPanel(save));
+    }
+
     //新建一个世界并进去
     public static void startNewWorld(String name) {
-        GamePanel panel = new GamePanel();
-        panel.setSaveInfo(name, System.currentTimeMillis());
-        panel.saveQuietly();        // 新世界先落一次盘
-        showGame(panel, name);
+        startNewWorld(name, DEFAULT_WORLD_WIDTH);
+    }
+
+    public static void startNewWorld(String name, int width) {
+        if (width < MIN_WORLD_WIDTH) width = MIN_WORLD_WIDTH;
+        if (width > MAX_WORLD_WIDTH) width = MAX_WORLD_WIDTH;
+
+        final int worldWidth = width;
+        ProgressPanel progress = new ProgressPanel("创建新的世界", "正在生成地形...");
+        show(progress);
+
+        Thread worker = new Thread(() -> {
+            GameMap map;
+
+            try {
+                map = new GameMap(worldWidth, WORLD_HEIGHT, (percent, message) ->
+                        SwingUtilities.invokeLater(() ->
+                                progress.setProgress((int) (percent * 0.80), message)));
+            } catch (Throwable t) {
+                SwingUtilities.invokeLater(() -> {
+                    StyledDialog.message(frame, "生成失败", "生成世界时出错了：\n" + t.getMessage());
+                    showWorldList();
+                });
+                return;
+            }
+
+            final GameMap generated = map;
+
+            //界面控制在事件线程上做，生成和写盘在后台跑
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    progress.setProgress(84, "正在生成出生点...");
+                    GamePanel game = new GamePanel(generated);
+                    game.stopGameTimer();
+                    game.setSaveInfo(name, System.currentTimeMillis());
+
+                    progress.setProgress(88, "正在保存世界...");
+                    GameSave snapshot = game.toSave();
+
+                    Thread saver = new Thread(() -> {
+                        boolean ok = SaveManager.write(snapshot, (percent, message) ->
+                                SwingUtilities.invokeLater(() ->
+                                        progress.setProgress(88 + (int) (percent * 0.11), message)));
+
+                        SwingUtilities.invokeLater(() -> {
+                            if (!ok) {
+                                StyledDialog.message(frame, "保存失败", "新世界保存失败，没能写进存档。");
+                                showWorldList();
+                                return;
+                            }
+
+                            progress.setProgress(100, "完成");
+                            showGame(game, name);
+                            game.startGameTimer();
+                        });
+                    }, "world-save");
+                    saver.setDaemon(true);
+                    saver.start();
+                } catch (Throwable t) {
+                    StyledDialog.message(frame, "生成失败", "生成世界时出错了：\n" + t.getMessage());
+                    showWorldList();
+                }
+            });
+        }, "world-create");
+
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    //修改世界名字，写盘放后台，写完再回列表
+    public static void renameWorld(GameSave save, String newName) {
+        ProgressPanel progress = new ProgressPanel("修改世界", "正在保存修改...");
+        show(progress);
+
+        Thread worker = new Thread(() -> {
+            boolean ok = SaveManager.rename(save, newName, (percent, message) ->
+                    SwingUtilities.invokeLater(() -> progress.setProgress(percent, message)));
+
+            SwingUtilities.invokeLater(() -> {
+                if (!ok) {
+                    StyledDialog.message(frame, "修改失败", "这个名字用不了，或者存档写入失败了。");
+                    showWorldList();
+                    return;
+                }
+
+                progress.setProgress(100, "完成");
+                showWorldList();
+            });
+        }, "world-rename");
+
+        worker.setDaemon(true);
+        worker.start();
     }
 
     //读档进游戏
     public static void loadWorld(String name) {
-        GameSave save = SaveManager.read(name);
+        ProgressPanel progress = new ProgressPanel("读取世界", "正在读取存档...");
+        show(progress);
 
-        if (save == null) {
-            JOptionPane.showMessageDialog(frame, "这个存档读不出来了。",
-                    "读档失败", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
+        Thread worker = new Thread(() -> {
+            GameSave save = SaveManager.read(name, (percent, message) ->
+                    SwingUtilities.invokeLater(() ->
+                            progress.setProgress((int) (percent * 90.0 / 92.0), message)));
 
-        GamePanel panel = new GamePanel(save);
-        panel.setSaveInfo(save.name, save.created);
-        showGame(panel, save.name);
+            if (save == null) {
+                SwingUtilities.invokeLater(() -> {
+                    StyledDialog.message(frame, "读档失败", "这个存档读不出来了。");
+                    showWorldList();
+                });
+                return;
+            }
+
+            final GameSave loaded = save;
+
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    progress.setProgress(93, "正在载入世界...");
+                    GamePanel panel = new GamePanel(loaded);
+                    panel.setSaveInfo(loaded.name, loaded.created);
+                    progress.setProgress(100, "完成");
+                    showGame(panel, loaded.name);
+                } catch (Throwable t) {
+                    StyledDialog.message(frame, "读档失败", "载入世界时出错了：\n" + t.getMessage());
+                    showWorldList();
+                }
+            });
+        }, "world-load");
+
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private static void showGame(GamePanel panel, String name) {

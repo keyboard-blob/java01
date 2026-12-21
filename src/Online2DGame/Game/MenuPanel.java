@@ -100,7 +100,7 @@ public class MenuPanel extends JPanel {
     }
 
     //带一点噪点的灰色按钮底
-    private static BufferedImage buttonTile() {
+    static BufferedImage buttonTile() {
         if (buttonTile != null) return buttonTile;
 
         BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
