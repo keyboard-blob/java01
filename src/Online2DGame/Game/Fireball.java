@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //恶魂和烈焰人吐出来的火球
-public class Fireball {
+public class Fireball implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public double x;
     public double y;

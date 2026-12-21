@@ -93,6 +93,9 @@ public final class Textures {
     //每一层的压暗值，越靠后越暗
     private static final int[] LAYER_SHADES = {0, 72, 118, 154};
 
+    //最外边那层比基础亮度再稍微亮一点
+    private static final double OUTER_BRIGHTEN = 1.08;
+
     //石头类方块单独一套，零层就压暗，看着像埋在深处
     public static final int[] STONE_SHADES = {72, 118, 154, 196};
 
@@ -544,7 +547,12 @@ public final class Textures {
         if (base == null) return arr;
 
         for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
-            arr[layer] = darken(base, shades[layer]);
+            if (layer == GameMap.OUTER_LAYER) {
+                //最外边那层：拿基础亮度再提亮一点
+                arr[layer] = brighten(darken(base, shades[0]), OUTER_BRIGHTEN);
+            } else {
+                arr[layer] = darken(base, shades[layer]);
+            }
         }
         return arr;
     }

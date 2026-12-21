@@ -41,3 +41,6 @@ chat.jar
 ### Minecraft 原版贴图，版权归 Mojang，不进仓库 ###
 res/
 
+### 游戏存档，不进仓库 ###
+saves/
+

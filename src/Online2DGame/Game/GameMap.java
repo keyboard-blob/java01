@@ -2,8 +2,10 @@ package Online2DGame.Game;
 
 import java.util.Random;
 
-//地图数据，四层方块，地形和树都在构造里生成
-public class GameMap {
+//地图数据，五层方块，地形和树都在构造里生成
+public class GameMap implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     //x、y、层，最后一维是三层方块加背景
     private int[][][] map;
@@ -32,7 +34,27 @@ public class GameMap {
 
     //灌水用的队列，别每次新建
     private final java.util.ArrayDeque<int[]> waterQueue = new java.util.ArrayDeque<>();
-    public static final int LAYER_COUNT = 4;
+    public static final int LAYER_COUNT = 5;
+
+    //最外面贴着镜头的那一层，目前只放末地传送门
+    public static final int OUTER_LAYER = 4;
+
+    //玩家能切换、参与流淌和随机刻的层；第 3 层是远景背景，不参与
+    public static final int[] PLAYABLE_LAYERS = {0, 1, 2, OUTER_LAYER};
+
+    //从近到远的视觉顺序，渲染和遮挡判断都按这个来
+    public static final int[] LAYER_ORDER_NEAR_TO_FAR = {OUTER_LAYER, 0, 1, 2, 3};
+
+    //里面四层的远近顺序，最外边那层单独在玩家和生物之后画
+    public static final int[] INNER_LAYER_ORDER_NEAR_TO_FAR = {0, 1, 2, 3};
+
+    //某一层在视觉上的远近排名，0 最近
+    public static int layerRank(int layer) {
+        for (int i = 0; i < LAYER_ORDER_NEAR_TO_FAR.length; i++) {
+            if (LAYER_ORDER_NEAR_TO_FAR[i] == layer) return i;
+        }
+        return LAYER_ORDER_NEAR_TO_FAR.length;
+    }
 
     //方块从 0 开始一个挨一个，判断“是不是方块”只要比大小
     public static final int AIR = 0;
@@ -264,8 +286,8 @@ public class GameMap {
         int fromY = Math.max(0, centerY - radius);
         int toY = Math.min(height - 1, centerY + radius);
 
-        //三层都流，每层各跑一遍
-        for (int layer = 0; layer < 3; layer++) {
+        //每层各跑一遍，最外边那层也流
+        for (int layer : PLAYABLE_LAYERS) {
             tickWaterLayer(fromX, toX, fromY, toY, height, layer);
         }
     }
@@ -375,8 +397,8 @@ public class GameMap {
 
             if (x < 0 || x >= map.length || y < 0 || y >= height) continue;
 
-            //三层都更新，第四层是远景，玩家碰不到
-            for (int layer = 0; layer < 3; layer++) {
+            //可玩的层都更新，第 3 层是远景，玩家碰不到
+            for (int layer : PLAYABLE_LAYERS) {
                 tickCell(x, y, layer, rand);
             }
         }
@@ -514,7 +536,7 @@ public class GameMap {
 
             if (nx < 0 || nx >= map.length || ny < 0 || ny >= height) continue;
 
-            for (int l = 0; l < 3; l++) {
+            for (int l : PLAYABLE_LAYERS) {
                 if (!isBurnable(map[nx][ny][l])) continue;
                 if (ny <= 0 || map[nx][ny - 1][l] != AIR) continue;
 
@@ -523,9 +545,16 @@ public class GameMap {
             }
         }
 
-        //同一坐标上下层的可燃方块也点着
-        for (int l = Math.max(0, layer - 1); l <= Math.min(2, layer + 1); l++) {
-            if (l == layer) continue;
+        //同一坐标前后相邻层的可燃方块也点着
+        int rank = layerRank(layer);
+        for (int dr = -1; dr <= 1; dr++) {
+            if (dr == 0) continue;
+
+            int r = rank + dr;
+            if (r < 0 || r >= LAYER_ORDER_NEAR_TO_FAR.length) continue;
+
+            int l = LAYER_ORDER_NEAR_TO_FAR[r];
+            if (l == 3) continue;
 
             if (!isBurnable(map[x][y][l])) continue;
             if (y <= 0 || map[x][y - 1][l] != AIR) continue;
@@ -603,8 +632,15 @@ public class GameMap {
     //看看这块地够不够长一棵指定高度的树，判的格子和 buildTree 写的格子一致
     private boolean canGrowTree(int x, int y, int layer, int trunk) {
         int trunkLayer = layer;
-        int frontLayer = (layer >= 2) ? 1 : layer;
-        int backLayer = Math.min(layer + 1, 2);
+        int frontLayer;
+        int backLayer;
+        if (layer == OUTER_LAYER) {
+            frontLayer = OUTER_LAYER;
+            backLayer = 0;
+        } else {
+            frontLayer = (layer >= 2) ? 1 : layer;
+            backLayer = Math.min(layer + 1, 2);
+        }
 
         //从树苗那格算起，和 buildTree 一个基准
         int baseY = y + 1;
@@ -657,8 +693,15 @@ public class GameMap {
     //真长一棵树：树干和表层树叶在前层，背景树叶往后一层
     private void growTree(int x, int y, int layer, int trunk, int saplingType) {
         int trunkLayer = layer;
-        int frontLayer = (layer >= 2) ? 1 : layer;
-        int backLayer = Math.min(layer + 1, 2);
+        int frontLayer;
+        int backLayer;
+        if (layer == OUTER_LAYER) {
+            frontLayer = OUTER_LAYER;
+            backLayer = 0;
+        } else {
+            frontLayer = (layer >= 2) ? 1 : layer;
+            backLayer = Math.min(layer + 1, 2);
+        }
 
         boolean birch = saplingType == BIRCH_SAPLING_BLOCK;
 
@@ -717,8 +760,8 @@ public class GameMap {
 
                 if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
 
-                //三层的水都能润到，不然隔一层就浇不到
-                for (int l = 0; l < 3; l++) {
+                //可玩的层都有水就能润到，不然隔一层就浇不到
+                for (int l : PLAYABLE_LAYERS) {
                     if (map[nx][ny][l] == WATER) return true;
                 }
             }
@@ -753,11 +796,15 @@ public class GameMap {
                 else if (d == 1) nx++;
                 else if (d == 2) ny--;
                 else if (d == 3) ny++;
-                else if (d == 4) nl--;
-                else nl++;
 
                 if (nx < 0 || ny < 0 || nl < 0) continue;
-                if (nx >= map.length || ny >= map[0].length || nl >= LAYER_COUNT) continue;
+                if (nx >= map.length || ny >= map[0].length) continue;
+
+                if (d >= 4) {
+                    int rank = layerRank(cl) + (d == 4 ? -1 : 1);
+                    if (rank < 0 || rank >= LAYER_ORDER_NEAR_TO_FAR.length) continue;
+                    nl = LAYER_ORDER_NEAR_TO_FAR[rank];
+                }
 
                 int block = map[nx][ny][nl];
 
@@ -765,7 +812,8 @@ public class GameMap {
                 if (block == WOOD || block == BIRCH_WOOD) return true;
                 if (block != LEAVES && block != BIRCH_LEAVES) continue;
 
-                if (Math.abs(nx - x) + Math.abs(ny - y) + Math.abs(nl - layer) > limit) continue;
+                if (Math.abs(nx - x) + Math.abs(ny - y)
+                        + Math.abs(layerRank(nl) - layerRank(layer)) > limit) continue;
 
                 if (!seen.add(leafKey(nx, ny, nl))) continue;
 
@@ -791,10 +839,14 @@ public class GameMap {
 
                 if (nx < 0 || nx >= map.length || ny < 0 || ny >= height) continue;
 
-                //三层都算，前景的草能感染背景的泥土；第四层是远景，不参与
-                for (int dl = -1; dl <= 1; dl++) {
-                    int nl = layer + dl;
-                    if (nl < 0 || nl >= 3) continue;
+                //按视觉远近找相邻层，前景的草能感染背景的泥土；第 3 层是远景，不参与
+                int rank = layerRank(layer);
+                for (int dr = -1; dr <= 1; dr++) {
+                    int r = rank + dr;
+                    if (r < 0 || r >= LAYER_ORDER_NEAR_TO_FAR.length) continue;
+
+                    int nl = LAYER_ORDER_NEAR_TO_FAR[r];
+                    if (nl == 3) continue;
 
                     if (map[nx][ny][nl] == GRASS_BLOCK) return true;
                 }
@@ -824,8 +876,8 @@ public class GameMap {
 
         //火把冲断了自己掉下来
         if (block == TORCH) {
-            map[x][y][0] = AIR;
-            waterLevel[x][y][0] = 0;
+            map[x][y][layer] = AIR;
+            waterLevel[x][y][layer] = 0;
             lightDirty = true;
 
             washedItems.add(new int[]{x, y, TORCH});
@@ -874,8 +926,8 @@ public class GameMap {
         int fromY = Math.max(0, centerY - radius);
         int toY = Math.min(height - 1, centerY + radius);
 
-        //三层都流
-        for (int layer = 0; layer < 3; layer++) {
+        //可玩的层都流
+        for (int layer : PLAYABLE_LAYERS) {
             tickLavaLayer(fromX, toX, fromY, toY, height, layer);
         }
     }
@@ -1200,6 +1252,30 @@ public class GameMap {
         }
     }
 
+    //旧存档只有四层，读进来的时候在最外边补一层空的
+    public void ensureLayerCount() {
+        if (map == null || map.length == 0 || map[0].length == 0) return;
+        int have = map[0][0].length;
+        if (have == LAYER_COUNT) return;
+
+        int[][][] newMap = new int[map.length][map[0].length][LAYER_COUNT];
+        int[][][] newWater = new int[waterLevel.length][waterLevel[0].length][LAYER_COUNT];
+
+        int copy = Math.min(have, LAYER_COUNT);
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < map[0].length; y++) {
+                for (int l = 0; l < copy; l++) {
+                    newMap[x][y][l] = map[x][y][l];
+                    newWater[x][y][l] = waterLevel[x][y][l];
+                }
+            }
+        }
+
+        map = newMap;
+        waterLevel = newWater;
+        lightDirty = true;
+    }
+
     //把深处的石头换成深层板岩，交界线跟着随机游走，有点起伏
     private void layDeepslate(Random rand) {
         int height = map[0].length;
@@ -1347,7 +1423,7 @@ public class GameMap {
 
                 if (nx < 0 || ny < 0 || nx >= map.length || ny >= height) continue;
 
-                for (int l = 0; l < 3; l++) {
+                for (int l : PLAYABLE_LAYERS) {
                     int ground = map[nx][ny][l];
 
                     if (ground != GRASS_BLOCK && ground != DIRT) continue;
@@ -1992,9 +2068,11 @@ public class GameMap {
         for (int x = fromX; x <= toX; x++) {
             for (int y = fromY; y <= toY; y++) {
                 int here = map[x][y][0];
+                int outer = map[x][y][OUTER_LAYER];
 
                 boolean burning = litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
-                if (here != TORCH && here != LAVA && here != FIRE && !burning) continue;
+                boolean outerLight = outer == TORCH || outer == LAVA || outer == FIRE;
+                if (here != TORCH && here != LAVA && here != FIRE && !outerLight && !burning) continue;
 
                 light[x][y] = 15;
                 queue.add(new int[]{x, y, 15});

@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //一只动物：会走会停，被打会掉血、往反方向跑
-public class Mob {
+public class Mob implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public static final int COW = 0;
     public static final int SHEEP = 1;

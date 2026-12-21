@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //地上掉着的一份东西，会往下掉，玩家走近了捡
-public class DroppedItem {
+public class DroppedItem implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public double x;
     public double y;

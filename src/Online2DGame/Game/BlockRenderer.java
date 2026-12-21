@@ -258,8 +258,11 @@ public final class BlockRenderer {
         int imgLayer = layer;
         int bright = Math.min(1, map.getLight(x, y) / 8);
 
-        for (int i = 0; i < bright && imgLayer > 0; i++) {
-            imgLayer--;
+        //最外边那层本来就是最亮的图，不再往里挑
+        if (layer != GameMap.OUTER_LAYER) {
+            for (int i = 0; i < bright && imgLayer > 0; i++) {
+                imgLayer--;
+            }
         }
 
         BufferedImage[] imgs = Textures.BLOCK_IMAGES.get(blockType);
@@ -322,14 +325,15 @@ public final class BlockRenderer {
     }
 
     //每层的压暗系数：越靠后的层，深度压得更狠、也更依赖光照
-    private static final int[] DEPTH_MUL = {6, 4, 3, 2};
-    private static final int[] LIGHT_MUL = {3, 9, 12, 15};
+    //最后一项是最外边那层，和基础亮度一样压，贴图本身已经提亮了一点
+    private static final int[] DEPTH_MUL = {6, 4, 3, 2, 6};
+    private static final int[] LIGHT_MUL = {3, 9, 12, 15, 3};
 
     //背景层打底的压暗，光照也压不回去，景深就靠它
-    private static final int[] BASE = {0, 48, 64, 82};
+    private static final int[] BASE = {0, 48, 64, 82, 0};
 
     //光照每多一点，能抵消多少深度压暗
-    private static final int[] BOOST = {8, 9, 10, 11};
+    private static final int[] BOOST = {8, 9, 10, 11, 8};
 
     //压暗用的黑色按透明度缓存一份，省得每块都 new
     private static final Color[] SHADE_COLORS = new Color[256];
@@ -361,7 +365,11 @@ public final class BlockRenderer {
     }
 
     private void setLineColor(Graphics g, int layer) {
-        g.setColor(LINE_TABLE[currentLayer][layer]);
+        int d = Math.abs(GameMap.layerRank(currentLayer) - GameMap.layerRank(layer));
+        if (d == 0) g.setColor(COLOR_LINE_DARK);
+        else if (d == 1) g.setColor(COLOR_LINE_TRANS);
+        else if (d == 2) g.setColor(COLOR_LINE_VERY_TRANS);
+        else g.setColor(COLOR_LINE_VERY_VERY_TRANS);
     }
 
     //某个方块在某一层的代表色，没有就返回 null
@@ -369,40 +377,53 @@ public final class BlockRenderer {
         return colorOf(layer, blockType, false);
     }
 
+    private static Color slightlyBrighter(Color c) {
+        int r = Math.min(255, (int) Math.round(c.getRed() * 1.1));
+        int g = Math.min(255, (int) Math.round(c.getGreen() * 1.1));
+        int b = Math.min(255, (int) Math.round(c.getBlue() * 1.1));
+        return new Color(r, g, b);
+    }
+
     private static Color colorOf(int layer, int blockType, boolean top) {
         if (top) {
-            if (layer == 0) return COLOR_GRASS_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_GRASS_FG);
+            else if (layer == 0) return COLOR_GRASS_FG;
             else if (layer == 1) return COLOR_GRASS_MID;
             else if (layer == 2) return COLOR_GRASS_BG;
             else return COLOR_GRASS_FAR;
         }
 
         if (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK) {
-            if (layer == 0) return COLOR_DIRT_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_DIRT_FG);
+            else if (layer == 0) return COLOR_DIRT_FG;
             else if (layer == 1) return COLOR_DIRT_MID;
             else if (layer == 2) return COLOR_DIRT_BG;
             else return COLOR_DIRT_FAR;
 
         } else if (blockType == GameMap.STONE) {
-            if (layer == 0) return COLOR_STONE_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_STONE_FG);
+            else if (layer == 0) return COLOR_STONE_FG;
             else if (layer == 1) return COLOR_STONE_MID;
             else if (layer == 2) return COLOR_STONE_BG;
             else return COLOR_STONE_FAR;
 
         } else if (blockType == GameMap.WOOD) {
-            if (layer == 0) return COLOR_WOOD_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_WOOD_FG);
+            else if (layer == 0) return COLOR_WOOD_FG;
             else if (layer == 1) return COLOR_WOOD_MID;
             else if (layer == 2) return COLOR_WOOD_BG;
             else return COLOR_WOOD_FAR;
 
         } else if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
-            if (layer == 0) return COLOR_LEAVES_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_LEAVES_FG);
+            else if (layer == 0) return COLOR_LEAVES_FG;
             else if (layer == 1) return COLOR_LEAVES_MID;
             else if (layer == 2) return COLOR_LEAVES_BG;
             else return COLOR_LEAVES_FAR;
 
         } else if (blockType == GameMap.PLANKS) {
-            if (layer == 0) return COLOR_PLANKS_FG;
+            if (layer == GameMap.OUTER_LAYER) return slightlyBrighter(COLOR_PLANKS_FG);
+            else if (layer == 0) return COLOR_PLANKS_FG;
             else if (layer == 1) return COLOR_PLANKS_MID;
             else if (layer == 2) return COLOR_PLANKS_BG;
             else return COLOR_PLANKS_FAR;

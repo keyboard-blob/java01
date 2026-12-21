@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //玩家或骷髅射出去的箭
-public class Arrow {
+public class Arrow implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public double x;
     public double y;

@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //掉下来的沙子、砂砾，落到地上再变回方块
-public class FallingSand {
+public class FallingSand implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public double x;
     public double y;

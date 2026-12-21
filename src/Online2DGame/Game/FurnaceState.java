@@ -1,7 +1,9 @@
 package Online2DGame.Game;
 
 //一个熔炉里装着的东西和烧到哪了
-public class FurnaceState {
+public class FurnaceState implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public ItemStack input;
     public ItemStack fuel;
