@@ -9,8 +9,11 @@ import java.util.List;
 //程序入口：主菜单 -> 存档列表 -> 进游戏
 public class GameApp {
 
-    //游戏名，想换就改这一处
-    public static final String GAME_TITLE = "方寸世界";
+    //游戏名，想换就改这两处
+    public static final String GAME_TITLE = "口袋世界";
+    public static final String GAME_TITLE_EN = "POCKETWORLD";
+    public static final String GAME_EDITION = "JAVA EDITION";
+    public static final String WINDOW_TITLE = GAME_TITLE_EN + " - " + GAME_TITLE;
 
     //世界尺寸：高度固定，宽度由玩家在 500~2000 之间选
     public static final int WORLD_HEIGHT = 319;
@@ -20,12 +23,15 @@ public class GameApp {
 
     private static JFrame frame;
 
+    //世界列表的轻量缓存，只在第一次进来时读磁盘
+    private static List<GameSave> worldCache;
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(GameApp::launch);
     }
 
     public static void launch() {
-        frame = new JFrame(GAME_TITLE);
+        frame = new JFrame(WINDOW_TITLE);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(1152, 720);
         frame.setLocationRelativeTo(null);
@@ -49,6 +55,16 @@ public class GameApp {
     }
 
     public static void showWorldList() {
+        List<GameSave> cached;
+        synchronized (GameApp.class) {
+            cached = worldCache;
+        }
+
+        if (cached != null) {
+            show(new WorldListPanel(cached));
+            return;
+        }
+
         ProgressPanel progress = new ProgressPanel("单人游戏", "正在读取存档列表...");
         show(progress);
 
@@ -63,6 +79,9 @@ public class GameApp {
             }
 
             final List<GameSave> loaded = saves;
+            synchronized (GameApp.class) {
+                worldCache = loaded;
+            }
 
             SwingUtilities.invokeLater(() -> {
                 progress.setProgress(100, "完成");
@@ -72,6 +91,50 @@ public class GameApp {
 
         worker.setDaemon(true);
         worker.start();
+    }
+
+    //新世界创建完、改名或删除后，直接改缓存，不用再去读盘
+    private static void cacheWorld(GameSave save) {
+        if (save == null || save.name == null) return;
+
+        synchronized (GameApp.class) {
+            if (worldCache == null) return;
+
+            GameSave meta = new GameSave();
+            meta.name = save.name;
+            meta.created = save.created;
+            meta.lastPlayed = save.lastPlayed;
+
+            worldCache.removeIf(s -> save.name.equals(s.name));
+            worldCache.add(meta);
+            worldCache.sort((a, b) -> Long.compare(b.lastPlayed, a.lastPlayed));
+        }
+    }
+
+    public static void removeWorldFromCache(String name) {
+        if (name == null) return;
+
+        synchronized (GameApp.class) {
+            if (worldCache != null) {
+                worldCache.removeIf(s -> name.equals(s.name));
+            }
+        }
+    }
+
+    public static void touchCachedWorld(String name) {
+        if (name == null) return;
+
+        synchronized (GameApp.class) {
+            if (worldCache == null) return;
+
+            for (GameSave s : worldCache) {
+                if (name.equals(s.name)) {
+                    s.lastPlayed = System.currentTimeMillis();
+                    worldCache.sort((a, b) -> Long.compare(b.lastPlayed, a.lastPlayed));
+                    break;
+                }
+            }
+        }
     }
 
     public static void showSettings() {
@@ -140,6 +203,7 @@ public class GameApp {
                             }
 
                             progress.setProgress(100, "完成");
+                            cacheWorld(snapshot);
                             showGame(game, name);
                             game.startGameTimer();
                         });
@@ -159,6 +223,7 @@ public class GameApp {
 
     //修改世界名字，写盘放后台，写完再回列表
     public static void renameWorld(GameSave save, String newName) {
+        final String oldName = save.name;
         ProgressPanel progress = new ProgressPanel("修改世界", "正在保存修改...");
         show(progress);
 
@@ -174,6 +239,8 @@ public class GameApp {
                 }
 
                 progress.setProgress(100, "完成");
+                removeWorldFromCache(oldName);
+                cacheWorld(save);
                 showWorldList();
             });
         }, "world-rename");
@@ -207,6 +274,7 @@ public class GameApp {
                     progress.setProgress(93, "正在载入世界...");
                     GamePanel panel = new GamePanel(loaded);
                     panel.setSaveInfo(loaded.name, loaded.created);
+                    touchCachedWorld(loaded.name);
                     progress.setProgress(100, "完成");
                     showGame(panel, loaded.name);
                 } catch (Throwable t) {
@@ -222,7 +290,7 @@ public class GameApp {
 
     private static void showGame(GamePanel panel, String name) {
         frame.setContentPane(panel);
-        frame.setTitle(GAME_TITLE + " - " + name);
+        frame.setTitle(GAME_TITLE_EN + " - " + name);
         frame.revalidate();
         frame.repaint();
         panel.requestFocusInWindow();
@@ -230,7 +298,7 @@ public class GameApp {
 
     private static void show(JPanel panel) {
         frame.setContentPane(panel);
-        frame.setTitle(GAME_TITLE);
+        frame.setTitle(WINDOW_TITLE);
         frame.revalidate();
         frame.repaint();
     }

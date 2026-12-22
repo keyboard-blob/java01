@@ -70,6 +70,13 @@ public final class BlockRenderer {
     //只画水（玩家之后再补一遍，人才像泡在水里）
     private final boolean waterOnly;
 
+    //箱子的配对和盖子打开程度都从这里查
+    private java.util.Map<Long, ChestState> chestStates;
+
+    public void setChestStates(java.util.Map<Long, ChestState> chestStates) {
+        this.chestStates = chestStates;
+    }
+
     public BlockRenderer(GameMap map, int blockSize, double cameraX, double cameraY,
             int currentLayer, boolean hideHighlight) {
         this(map, blockSize, cameraX, cameraY, currentLayer, hideHighlight, false);
@@ -266,15 +273,50 @@ public final class BlockRenderer {
         }
 
         BufferedImage[] imgs = Textures.BLOCK_IMAGES.get(blockType);
+        ChestState chestState = null;
+        boolean leftHalf = false;
+        boolean rightHalf = false;
+
+        //箱子分单箱/大箱子左半/大箱子右半，箱体和锁扣分开画
+        if (blockType == GameMap.CHEST) {
+            chestState = chestStateAt(x, y, layer);
+            imgs = Textures.CHEST_BODY_IMAGES != null
+                    ? Textures.CHEST_BODY_IMAGES : Textures.BLOCK_IMAGES.get(blockType);
+
+            if (chestState != null && chestState.hasPartner()
+                    && chestState.partnerLayer == layer && chestState.partnerY == y
+                    && map.getBlock(chestState.partnerX, chestState.partnerY, layer) == GameMap.CHEST) {
+                if (chestState.partnerX < x) {
+                    imgs = Textures.CHEST_RIGHT_IMAGES;
+                    rightHalf = true;
+                } else {
+                    imgs = Textures.CHEST_LEFT_IMAGES;
+                    leftHalf = true;
+                }
+            }
+
+            if (imgs == null) imgs = Textures.BLOCK_IMAGES.get(blockType);
+        }
+
         if (imgs != null && imgs[imgLayer] != null) {
-            //叶子每格换个朝向，不然整片一模一样
-            if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
-                Textures.drawLeafTile(g, imgs[imgLayer], screenX, screenY, blockSize, x, y);
-            } else if (imgs[imgLayer].getWidth() == blockSize) {
-                //贴图已经缩到格子大小，直接 1:1 贴，省掉每帧缩放
-                g.drawImage(imgs[imgLayer], screenX, screenY, null);
+            if (blockType == GameMap.CHEST && chestState != null && chestState.lidOpen > 0.001f) {
+                int lift = drawOpenChest(g, imgs[imgLayer], screenX, screenY,
+                        chestState.lidOpen, leftHalf, rightHalf);
+                drawChestLatch(g, screenX, screenY, lift, leftHalf, rightHalf);
             } else {
-                g.drawImage(imgs[imgLayer], screenX, screenY, blockSize, blockSize, null);
+                if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
+                    //叶子每格换个朝向，不然整片一模一样
+                    Textures.drawLeafTile(g, imgs[imgLayer], screenX, screenY, blockSize, x, y);
+                } else if (imgs[imgLayer].getWidth() == blockSize) {
+                    //贴图已经缩到格子大小，直接 1:1 贴，省掉每帧缩放
+                    g.drawImage(imgs[imgLayer], screenX, screenY, null);
+                } else {
+                    g.drawImage(imgs[imgLayer], screenX, screenY, blockSize, blockSize, null);
+                }
+
+                if (blockType == GameMap.CHEST) {
+                    drawChestLatch(g, screenX, screenY, 0, leftHalf, rightHalf);
+                }
             }
         } else {
             //没有贴图就退回纯色块
@@ -322,6 +364,57 @@ public final class BlockRenderer {
             setLineColor(g, layer);
             g.drawRect(screenX, screenY, blockSize, blockSize);
         }
+    }
+
+    private long chestKey(int x, int y, int layer) {
+        return ((long) x << 32) | ((long) (y & 0xFFFF) << 8) | (layer & 0xFF);
+    }
+
+    private ChestState chestStateAt(int x, int y, int layer) {
+        if (chestStates == null) return null;
+        return chestStates.get(chestKey(x, y, layer));
+    }
+
+    //掀盖：下半截留在原地，上半截往上提，中间露出的黑洞当箱子内部
+    private int drawOpenChest(Graphics g, BufferedImage img, int screenX, int screenY,
+                              float open, boolean leftHalf, boolean rightHalf) {
+        //原版箱盖接缝在 5/16 处
+        int split = blockSize * 5 / 16;
+        int splitSrc = img.getHeight() * 5 / 16;
+
+        int lift = (int) Math.round(blockSize * 0.45f * open);
+
+        //下半截
+        g.drawImage(img,
+                screenX, screenY + split, screenX + blockSize, screenY + blockSize,
+                0, splitSrc, img.getWidth(), img.getHeight(), null);
+
+        //露出来的箱内阴影；大箱子靠接缝的一侧不缩，两块阴影能接上
+        int insetLeft = rightHalf ? 0 : 1;
+        int insetRight = leftHalf ? 0 : 1;
+        g.setColor(new Color(30, 18, 8));
+        g.fillRect(screenX + insetLeft, screenY + split - lift,
+                blockSize - insetLeft - insetRight, lift);
+
+        //上半截盖子
+        g.drawImage(img,
+                screenX, screenY - lift, screenX + blockSize, screenY + split - lift,
+                0, 0, img.getWidth(), splitSrc, null);
+
+        return lift;
+    }
+
+    //锁扣单独画，整块跟着盖子走；大箱子只在大箱子接缝正中画一个
+    private void drawChestLatch(Graphics g, int screenX, int screenY, int lift,
+                                boolean leftHalf, boolean rightHalf) {
+        if (Textures.CHEST_LATCH_IMAGE == null) return;
+
+        int x = screenX;
+        if (leftHalf) x += blockSize / 2;
+        else if (rightHalf) x -= blockSize / 2;
+
+        g.drawImage(Textures.CHEST_LATCH_IMAGE,
+                x, screenY - lift, blockSize, blockSize, null);
     }
 
     //每层的压暗系数：越靠后的层，深度压得更狠、也更依赖光照

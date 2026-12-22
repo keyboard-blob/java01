@@ -17,6 +17,8 @@ public class SaveManager {
 
     private static final String ROOT = "saves";
     private static final String FILE_NAME = "world.dat";
+    //世界列表只需要名字和时间，单独存一个小文件，别每次都把整个世界反序列化
+    private static final String META_NAME = "meta.dat";
 
     //列出现有的所有存档，最近玩过的排最前面
     public static List<GameSave> listSaves() {
@@ -27,6 +29,7 @@ public class SaveManager {
     public static List<GameSave> listSaves(BiConsumer<Integer, String> progress) {
         List<GameSave> list = new ArrayList<>();
         List<File> files = new ArrayList<>();
+        List<File> metas = new ArrayList<>();
 
         File root = new File(ROOT);
         File[] dirs = root.listFiles();
@@ -36,27 +39,54 @@ public class SaveManager {
                 if (!dir.isDirectory()) continue;
 
                 File file = new File(dir, FILE_NAME);
-                if (file.isFile()) files.add(file);
+                if (!file.isFile()) continue;
+
+                files.add(file);
+
+                File meta = new File(dir, META_NAME);
+                if (meta.isFile() && meta.lastModified() >= file.lastModified()) {
+                    metas.add(meta);
+                } else {
+                    metas.add(null);
+                }
             }
         }
 
         long total = 0;
-        for (File file : files) total += file.length();
+        for (int i = 0; i < files.size(); i++) {
+            File file = files.get(i);
+            File meta = metas.get(i);
+            total += meta != null ? Math.max(1, meta.length()) : Math.max(1, file.length());
+        }
         final long totalBytes = total;
 
         long done = 0;
-        for (File file : files) {
+        for (int i = 0; i < files.size(); i++) {
+            File file = files.get(i);
+            File meta = metas.get(i);
             final long base = done;
-            final long length = file.length();
+            final long length = meta != null ? Math.max(1, meta.length()) : Math.max(1, file.length());
 
-            GameSave save = readFile(file, progress == null ? null : (p, m) -> {
-                double part = length <= 0 ? 0 : length * p / 92.0;
-                int overall = (int) Math.min(95, (base + part) * 95 / Math.max(1, totalBytes));
-                progress.accept(overall, "正在读取存档列表...");
-            });
+            GameSave save = meta == null ? null : readFile(meta);
+
+            if (save == null) {
+                //旧存档没有 meta.dat，或者 meta.dat 坏/旧：读一次完整存档，再补出 meta.dat
+                save = readFile(file, progress == null ? null : (p, m) -> {
+                    double part = length * p / 92.0;
+                    int overall = (int) Math.min(95, (base + part) * 95 / Math.max(1, totalBytes));
+                    progress.accept(overall, "正在读取存档列表...");
+                });
+
+                if (save != null) writeMeta(save, file.getParentFile());
+            }
 
             if (save != null) list.add(save);
             done += length;
+
+            if (progress != null && meta != null) {
+                int overall = (int) Math.min(95, done * 95 / Math.max(1, totalBytes));
+                progress.accept(overall, "正在读取存档列表...");
+            }
         }
 
         if (progress != null) progress.accept(100, "世界列表读取完成");
@@ -95,9 +125,28 @@ public class SaveManager {
              ObjectOutputStream out = new ObjectOutputStream(cout)) {
             out.writeObject(data);
             out.flush();
-            return true;
         } catch (Exception e) {
             return false;
+        }
+
+        writeMeta(data, dir);
+        return true;
+    }
+
+    //只写世界名和时间的小文件，给列表用
+    private static void writeMeta(GameSave data, File dir) {
+        if (data == null || dir == null) return;
+
+        GameSave meta = new GameSave();
+        meta.name = data.name;
+        meta.created = data.created;
+        meta.lastPlayed = data.lastPlayed;
+
+        try (ObjectOutputStream out = new ObjectOutputStream(
+                new FileOutputStream(new File(dir, META_NAME)))) {
+            out.writeObject(meta);
+        } catch (Exception e) {
+            //meta 写不出来不影响世界本身，下次列表再读完整的
         }
     }
 
@@ -144,15 +193,26 @@ public class SaveManager {
         if (newDir.exists()) return false;
 
         String oldName = data.name;
-        data.name = trimmed;
 
-        boolean ok = write(data, progress);
+        //列表里缓存的是轻量存档，改名前要把完整世界从磁盘读出来，不然会把整个世界写空
+        GameSave source = data;
+        if (source.map == null) {
+            source = read(oldName);
+            if (source == null) return false;
+        }
+
+        source.name = trimmed;
+
+        boolean ok = write(source, progress);
         if (!ok) {
-            data.name = oldName;
+            if (source == data) source.name = oldName;
             return false;
         }
 
         deleteDir(oldDir);
+        data.name = trimmed;
+        data.created = source.created;
+        data.lastPlayed = source.lastPlayed;
         return true;
     }
 

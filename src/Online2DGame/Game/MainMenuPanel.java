@@ -6,6 +6,9 @@ import java.awt.*;
 //主界面：单人游戏 / 设置 / 退出
 public class MainMenuPanel extends MenuPanel {
 
+    //效果不满意就把这里改成 false，切回原来的字体标题
+    private static final boolean USE_PIXEL_TITLE = true;
+
     public MainMenuPanel() {
         setLayout(new GridBagLayout());
 
@@ -13,10 +16,11 @@ public class MainMenuPanel extends MenuPanel {
         box.setOpaque(false);
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 
-        JLabel title = title(GameApp.GAME_TITLE);
-        title.setFont(new Font("微软雅黑", Font.BOLD, 40));
+        JLabel title = USE_PIXEL_TITLE
+                ? new PixelTitleLabel(GameApp.GAME_TITLE_EN, GameApp.GAME_EDITION)
+                : new MinecraftTitleLabel(GameApp.GAME_TITLE_EN, GameApp.GAME_EDITION);
         box.add(title);
-        box.add(Box.createVerticalStrut(46));
+        box.add(Box.createVerticalStrut(16));
 
         JButton single = button("单人游戏");
         single.addActionListener(e -> GameApp.showWorldList());

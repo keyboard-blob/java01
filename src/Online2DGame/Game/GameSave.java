@@ -26,6 +26,10 @@ public class GameSave implements java.io.Serializable {
     public double hungerAccum;
     public double starveTimer;
     public double worldTime;
+    public int gameDay = 1;
+    public int weather;
+    public double weatherTimer;
+    public double weatherIntensity;
     public int currentLayer;
     public int selectedSlot;
 
@@ -39,6 +43,8 @@ public class GameSave implements java.io.Serializable {
     public double regenTimer;
     public ItemStack[] hotbar;
     public ItemStack[] storage;
+    public ItemStack[] armor;
+    public ItemStack offhand;
 
     //场上的生物和东西
     public java.util.List<Mob> mobs;
@@ -47,4 +53,5 @@ public class GameSave implements java.io.Serializable {
     public java.util.List<FallingSand> fallingSands;
     public java.util.List<Fireball> fireballs;
     public java.util.Map<Long, FurnaceState> furnaces;
+    public java.util.Map<Long, ChestState> chests;
 }

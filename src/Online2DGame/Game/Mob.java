@@ -64,6 +64,11 @@ public class Mob implements java.io.Serializable {
     public double health;
     public int maxHealth;
 
+    //死亡动画：已经开始倒下、已经倒了多久（秒）、朝哪边倒
+    public boolean dying = false;
+    public double deathTime = 0;
+    public boolean deathFallsLeft = false;
+
     public boolean facingLeft = false;
     public boolean onGround = false;
     public boolean moving = false;
@@ -87,6 +92,8 @@ public class Mob implements java.io.Serializable {
 
     //末影人挨打后延迟传送的倒计时
     public double tpTimer = 0;
+    //末影人平时移动/追杀时，隔一阵子检查一次要不要传送
+    public double tpMoveTimer = 0;
 
     //远程生物蓄力的进度，攒满就放一发
     public double shootTimer = 0;
@@ -140,7 +147,12 @@ public class Mob implements java.io.Serializable {
         } else if (type == PIGLIN) {
             heldType = GameMap.gold_sword;                 // 猪灵：金剑（弩暂时封存）
         } else if (type == ZOMBIE) {
-            heldType = Math.random() < 0.5 ? GameMap.iron_sword : GameMap.iron_shovel;  // 僵尸：铁剑或铁锹
+            //26.3 普通难度：1% 刷出手持物；6 格里铁剑、铁矛、其余铁锹。
+            //铁矛还没做，空出来的那格先给铁锹。
+            if (Math.random() < 0.01) {
+                int pick = (int) (Math.random() * 6);
+                heldType = pick == 0 ? GameMap.iron_sword : GameMap.iron_shovel;
+            }
         }
     }
 

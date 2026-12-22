@@ -20,6 +20,14 @@ public final class Textures {
     //方块贴图，按类型查，每种四张按层预先压暗
     public static final Map<Integer, BufferedImage[]> BLOCK_IMAGES = new HashMap<>();
 
+    //大箱子的左右两半，分别对齐两格的接缝
+    public static BufferedImage[] CHEST_LEFT_IMAGES;
+    public static BufferedImage[] CHEST_RIGHT_IMAGES;
+
+    //箱体不带锁扣的贴图，锁扣在渲染时单独画，掀盖时才能整块跟着盖子走
+    public static BufferedImage[] CHEST_BODY_IMAGES;
+    public static BufferedImage CHEST_LATCH_IMAGE;
+
     //工具和材料的图标，快捷栏里画这些
     public static final Map<Integer, BufferedImage> ITEM_IMAGES = new HashMap<>();
 
@@ -191,6 +199,11 @@ public final class Textures {
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
 
         BLOCK_IMAGES.put(GameMap.CRAFTING_TABLE, layerImages(loadImage("res/blocks/crafting_table_front.png")));
+        BLOCK_IMAGES.put(GameMap.CHEST, layerImages(loadImage("res/blocks/chest.png")));
+        CHEST_BODY_IMAGES = layerImages(loadImage("res/blocks/chest_body.png"));
+        CHEST_LEFT_IMAGES = layerImages(loadImage("res/blocks/chest_left.png"));
+        CHEST_RIGHT_IMAGES = layerImages(loadImage("res/blocks/chest_right.png"));
+        CHEST_LATCH_IMAGE = loadImage("res/blocks/chest_latch.png");
 
         ITEM_IMAGES.put(GameMap.stick, loadImage("res/items/stick.png"));
         ITEM_IMAGES.put(GameMap.wooden_pickaxe, loadImage("res/items/wooden_pickaxe.png"));
@@ -265,6 +278,7 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.diamond_chestplate, loadImage("res/items/diamond_chestplate.png"));
         ITEM_IMAGES.put(GameMap.diamond_leggings, loadImage("res/items/diamond_leggings.png"));
         ITEM_IMAGES.put(GameMap.diamond_boots, loadImage("res/items/diamond_boots.png"));
+        ITEM_IMAGES.put(GameMap.SHIELD, loadImage("res/items/shield.png"));
         ITEM_IMAGES.put(GameMap.copper_pickaxe, loadImage("res/items/copper_pickaxe.png"));
         ITEM_IMAGES.put(GameMap.copper_axe, loadImage("res/items/copper_axe.png"));
         ITEM_IMAGES.put(GameMap.copper_shovel, loadImage("res/items/copper_shovel.png"));
@@ -354,6 +368,12 @@ public final class Textures {
             }
         }
 
+        //箱子贴图也跟普通方块一样按层压暗、缩放
+        scaleLayers(CHEST_BODY_IMAGES, size);
+        scaleLayers(CHEST_LEFT_IMAGES, size);
+        scaleLayers(CHEST_RIGHT_IMAGES, size);
+        if (CHEST_LATCH_IMAGE != null) CHEST_LATCH_IMAGE = scale(CHEST_LATCH_IMAGE, size);
+
         //裂纹图也要缩放，画的时候才是 1:1
         for (int i = 0; i < breakStages.length; i++) {
             if (breakStages[i] != null) breakStages[i] = scale(breakStages[i], size);
@@ -379,6 +399,17 @@ public final class Textures {
 
         LAVA_STILL_FRAMES = splitFrames(LAVA_STILL_SHEET, size);
         LAVA_FLOW_FRAMES = splitFrames(LAVA_FLOW_SHEET, size);
+    }
+
+    //把一组按层压暗的贴图缩到当前方块大小
+    private static void scaleLayers(BufferedImage[] arr, int size) {
+        if (arr == null) return;
+
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] == null) continue;
+            if (arr[i].getWidth() == size && arr[i].getHeight() == size) continue;
+            arr[i] = scale(arr[i], size);
+        }
     }
 
     //火焰动画条：黑的地方抠成透明，越亮的越不透明

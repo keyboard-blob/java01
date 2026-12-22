@@ -108,7 +108,9 @@ public class WorldListPanel extends MenuPanel {
                 "删除", "取消");
 
         if (yes) {
-            SaveManager.delete(save.name);
+            if (SaveManager.delete(save.name)) {
+                GameApp.removeWorldFromCache(save.name);
+            }
             GameApp.showWorldList();     // 刷新列表
         }
     }

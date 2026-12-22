@@ -20,6 +20,9 @@ public class Arrow implements java.io.Serializable {
     //是谁射的，null 表示玩家
     public Mob owner;
 
+    //骷髅射的箭不能捡；被盾弹回来之后 owner 会变成 null，但这个标记还在
+    public boolean fromSkeleton = false;
+
     //钉住了：不再飞，插在方块、生物或玩家身上
     public boolean stuck = false;
 

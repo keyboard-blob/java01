@@ -10,30 +10,32 @@ public final class HudRenderer {
 
     private HudRenderer() {}
 
-    //血量、饥饿、护甲，一行一格图标
-    public static void drawIconRow(Graphics g, int startX, int startY, int maxCount, int count,
-                             BufferedImage empty, BufferedImage full) {
-        drawIconRow(g, startX, startY, maxCount, count, empty, full, null);
-    }
+    private static final int ICON_SIZE = 16;
+    private static final int ICON_GAP = 2;
 
-    //fullFlash 不为空时，有值的那几格改用闪烁图
-    public static void drawIconRow(Graphics g, int startX, int startY, int maxCount, int count,
-                             BufferedImage empty, BufferedImage full, BufferedImage fullFlash) {
-        int size = 16;
-        int gap = 4;
+    //一颗图标代表 2 点数值：满的整颗，剩 1 点的半颗
+    private static void drawHalfIconRow(Graphics g, int startX, int startY, int maxCount, int count,
+                                        BufferedImage empty, BufferedImage full, BufferedImage fullFlash) {
+        int icons = (maxCount + 1) / 2;
 
-        for (int i = 0; i < maxCount; i++) {
-            int x = startX + i * (size + gap);
+        for (int i = 0; i < icons; i++) {
+            int x = startX + i * (ICON_SIZE + ICON_GAP);
 
             if (empty != null) {
-                g.drawImage(empty, x, startY, size, size, null);
+                g.drawImage(empty, x, startY, ICON_SIZE, ICON_SIZE, null);
             }
 
-            if (i < count) {
-                BufferedImage icon = (fullFlash != null) ? fullFlash : full;
-                if (icon != null) {
-                    g.drawImage(icon, x, startY, size, size, null);
-                }
+            int remaining = count - i * 2;
+            BufferedImage icon = (fullFlash != null) ? fullFlash : full;
+
+            if (remaining >= 2) {
+                if (icon != null) g.drawImage(icon, x, startY, ICON_SIZE, ICON_SIZE, null);
+            } else if (remaining == 1 && icon != null) {
+                //左半边画满的贴图，右半边留空，就是半颗
+                java.awt.Shape oldClip = g.getClip();
+                g.setClip(x, startY, ICON_SIZE / 2, ICON_SIZE);
+                g.drawImage(icon, x, startY, ICON_SIZE, ICON_SIZE, null);
+                g.setClip(oldClip);
             }
         }
     }
@@ -42,30 +44,40 @@ public final class HudRenderer {
     public static void draw(Graphics g, int width, int height,
             int hp, int maxHp, int hg, int maxHg, int am, int maxAm,
             double saturation, int hurtFlash, int foodFlash,
-            ItemStack[] hotbar, int selectedSlot,
+            ItemStack[] hotbar, int selectedSlot, ItemStack offhand,
             boolean showAir, int air, int airBurstIndex) {
-        //最上面一行留给气泡，水下才出来
-        if (showAir) {
-            drawAirRow(g, 20, 8, air, airBurstIndex);
-        }
-
-        //血量在下面一行，饥饿再下面，护甲穿上才显示
-        boolean flash = hurtFlash > 0 && (hurtFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 28, maxHp, hp, Textures.heartEmptyIcon, Textures.heartIcon, flash ? Textures.heartFlashIcon : null);
-        boolean foodBlink = foodFlash > 0 && (foodFlash / 5) % 2 == 0;
-        drawIconRow(g, 20, 48, maxHg, hg, Textures.foodEmptyIcon, Textures.foodIcon, foodBlink ? Textures.foodFlashIcon : null);
-        drawSaturation(g, 20, 48, maxHg, saturation);
-
-        if (am > 0) {
-            drawIconRow(g, 20, 68, maxAm, am, Textures.armorEmptyIcon, Textures.armorIcon);
-        }
-
-        int x;
-
         int slotSize = 40;
         int hotbarWidth = slotSize * 9;
         int startX = (width - hotbarWidth) / 2;
         int startY = height - slotSize - 10;
+
+        //状态栏都挪到快捷栏上方：左边护甲/生命，右边气泡/饥饿
+        int groupW = 10 * ICON_SIZE + 9 * ICON_GAP;
+        int rightX = startX + hotbarWidth - groupW;
+        int bottomY = startY - 22;
+        int topY = bottomY - 22;
+
+        boolean flash = hurtFlash > 0 && (hurtFlash / 5) % 2 == 0;
+        drawHalfIconRow(g, startX, bottomY, maxHp, hp,
+                Textures.heartEmptyIcon, Textures.heartIcon,
+                flash ? Textures.heartFlashIcon : null);
+
+        boolean foodBlink = foodFlash > 0 && (foodFlash / 5) % 2 == 0;
+        drawHalfIconRow(g, rightX, bottomY, maxHg, hg,
+                Textures.foodEmptyIcon, Textures.foodIcon,
+                foodBlink ? Textures.foodFlashIcon : null);
+        drawSaturation(g, rightX, bottomY, maxHg, saturation);
+
+        if (am > 0) {
+            drawHalfIconRow(g, startX, topY, maxAm, am,
+                    Textures.armorEmptyIcon, Textures.armorIcon, null);
+        }
+
+        if (showAir) {
+            drawAirRow(g, rightX, topY, air, airBurstIndex);
+        }
+
+        int x;
 
         for (int i = 0; i < 9; i++) {
             x = startX + i * slotSize;
@@ -96,38 +108,47 @@ public final class HudRenderer {
             drawItemIcon(g, stack, drawX, drawY, drawSize);
         }
 
+        //副手格在快捷栏左边，跟原版一样单独摆一格
+        int offX = startX - slotSize - 8;
+        g.setColor(new Color(0, 0, 0, 150));
+        g.fillRect(offX, startY, slotSize, slotSize);
+        g.setColor(Color.GRAY);
+        g.drawRect(offX, startY, slotSize, slotSize);
+
+        if (offhand != null && offhand.type != GameMap.AIR) {
+            drawItemIcon(g, offhand, offX + 4, startY + 4, slotSize - 8);
+        }
     }
 
     //氧气：一整排气泡，破掉的那颗闪一下碎裂图
     public static void drawAirRow(Graphics g, int startX, int startY, int air, int burstIndex) {
-        int size = 16;
-        int gap = 4;
+        int bubbles = (air + 1) / 2;
 
-        for (int i = 0; i < 20; i++) {
-            int x = startX + i * (size + gap);
+        for (int i = 0; i < 10; i++) {
+            int x = startX + i * (ICON_SIZE + ICON_GAP);
 
             //破掉的那颗先画碎裂
             if (i == burstIndex && Textures.airBurstIcon != null) {
-                g.drawImage(Textures.airBurstIcon, x, startY, size, size, null);
+                g.drawImage(Textures.airBurstIcon, x, startY, ICON_SIZE, ICON_SIZE, null);
                 continue;
             }
 
-            if (i < air && Textures.airIcon != null) {
-                g.drawImage(Textures.airIcon, x, startY, size, size, null);
+            if (i < bubbles && Textures.airIcon != null) {
+                g.drawImage(Textures.airIcon, x, startY, ICON_SIZE, ICON_SIZE, null);
             }
         }
     }
 
     //饱和度贴着鸡腿的轮廓描边，满一整格用厚的，只剩零头用薄的
     public static void drawSaturation(Graphics g, int startX, int startY, int maxCount, double saturation) {
-        int size = 16;
-        int gap = 4;
+        int icons = (maxCount + 1) / 2;
+        double displaySaturation = saturation / 2.0;
 
-        for (int i = 0; i < maxCount; i++) {
-            double cover = saturation - i;
+        for (int i = 0; i < icons; i++) {
+            double cover = displaySaturation - i;
             if (cover <= 0) return;
 
-            int x = startX + i * (size + gap);
+            int x = startX + i * (ICON_SIZE + ICON_GAP);
 
             if (cover >= 1.0 && Textures.foodRingThick != null) {
                 g.drawImage(Textures.foodRingThick, x - 3, startY - 3, null);

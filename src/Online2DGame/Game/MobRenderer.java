@@ -199,8 +199,8 @@ public class MobRenderer {
         int w = (int) Math.round(m.width() * unit);
         int h = (int) Math.round(m.height() * unit);
 
-        //受击时整只染红；末影龙不做这个效果
-        hurtTint = m.hurtTime > 0 && m.type != Mob.ENDER_DRAGON;
+        //受击或正在倒下时整只染红；末影龙不做这个效果
+        hurtTint = (m.hurtTime > 0 || m.dying) && m.type != Mob.ENDER_DRAGON;
 
         //苦力怕蓄力：越接近爆炸越白，同时鼓起来一点
         if (m.type == Mob.CREEPER && m.fuseTime > 0) {

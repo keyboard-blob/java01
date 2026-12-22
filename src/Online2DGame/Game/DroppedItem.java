@@ -18,6 +18,10 @@ public class DroppedItem implements java.io.Serializable {
     public int type;
     public int count;
 
+    //工具、武器掉出来时带的耐久；durabilitySet 为 false 就是新物品满耐久
+    public int durability = 0;
+    public boolean durabilitySet = false;
+
     //活了多久，以后要做「过一会儿才允许捡」用得上
     public int age = 0;
 

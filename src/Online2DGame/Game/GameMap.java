@@ -124,8 +124,11 @@ public class GameMap implements java.io.Serializable {
     //砂砾：跟沙子一样会往下掉
     public static final int GRAVEL = 54;
 
+    //木箱
+    public static final int CHEST = 55;
+
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = GRAVEL;
+    public static final int LAST_BLOCK = CHEST;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -244,6 +247,7 @@ public class GameMap implements java.io.Serializable {
     //桶
     public static final int WATER_BUCKET = 211;
     public static final int LAVA_BUCKET = 212;
+    public static final int SHIELD = 213;
 
     //四套护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
@@ -390,6 +394,12 @@ public class GameMap implements java.io.Serializable {
     //随机刻：在玩家周围抽查若干格，草的蔓延和枯萎都在这里
     //允许抽到同一格，等于少一次机会，原版也是这样
     public void randomTick(int centerX, int centerY, int radius, int count, java.util.Random rand) {
+        randomTick(centerX, centerY, radius, count, rand, false);
+    }
+
+    //wetWeather 是雨天/雷雨天，火会被雨浇灭、耕地会被雨淋湿
+    public void randomTick(int centerX, int centerY, int radius, int count,
+                           java.util.Random rand, boolean wetWeather) {
         int height = map[0].length;
 
         for (int i = 0; i < count; i++) {
@@ -400,13 +410,13 @@ public class GameMap implements java.io.Serializable {
 
             //可玩的层都更新，第 3 层是远景，玩家碰不到
             for (int layer : PLAYABLE_LAYERS) {
-                tickCell(x, y, layer, rand);
+                tickCell(x, y, layer, rand, wetWeather);
             }
         }
     }
 
     //给一格做随机更新
-    private void tickCell(int x, int y, int layer, java.util.Random rand) {
+    private void tickCell(int x, int y, int layer, java.util.Random rand, boolean wetWeather) {
         int here = map[x][y][layer];
 
         //上面长着草、蕨不算被盖住
@@ -458,8 +468,13 @@ public class GameMap implements java.io.Serializable {
             return;
         }
 
-        //耕地：有水就润，湿的没水先退回干的，干的再没水才算荒成泥土
+        //耕地：雨天直接变湿；平时有水就润，湿的没水退回干的，干的再荒成泥土
         if (here == FARMLAND || here == FARMLAND_WET) {
+            if (wetWeather) {
+                if (here == FARMLAND) map[x][y][layer] = FARMLAND_WET;
+                return;
+            }
+
             boolean watered = waterNear(x, y, layer, 5);
 
             if (watered) {
@@ -495,15 +510,24 @@ public class GameMap implements java.io.Serializable {
             if (covered) map[x][y][layer] = DIRT;
         }
 
-        //火：往周围的可燃方块上蔓延
+        //火：雨天不蔓延，被雨抽中直接熄灭
         if (here == FIRE) {
+            if (wetWeather) {
+                map[x][y][layer] = AIR;
+                lightDirty = true;
+                return;
+            }
+
             spreadFire(x, y, layer, rand);
             return;
         }
 
-        //火下面那一格被抽中：可燃的就烧成灰，不可燃的只把火弄灭
+        //火下面那一格被抽中：晴天可燃的就烧成灰，不可燃的只把火弄灭；雨天只把火浇灭
         if (y > 0 && map[x][y - 1][layer] == FIRE) {
-            if (isBurnable(here)) {
+            if (wetWeather) {
+                map[x][y - 1][layer] = AIR;
+                lightDirty = true;
+            } else if (isBurnable(here)) {
                 map[x][y][layer] = AIR;
                 map[x][y - 1][layer] = AIR;
                 lightDirty = true;
@@ -1126,11 +1150,55 @@ public class GameMap implements java.io.Serializable {
         return toolDurability(type) > 0;
     }
 
+    //四套护甲：138~153，每四件是一套，顺序头盔、胸甲、护腿、靴子
+    public static boolean isArmor(int type) {
+        return type >= copper_helmet && type <= diamond_boots;
+    }
+
+    public static int armorSlotOf(int type) {
+        if (!isArmor(type)) return -1;
+        return (type - copper_helmet) % 4;
+    }
+
+    //护甲材料：0 铜、1 铁、2 金、3 钻石
+    public static int armorMaterialOf(int type) {
+        if (!isArmor(type)) return -1;
+        return (type - copper_helmet) / 4;
+    }
+
+    //26.3 的护甲防御点数，顺序头盔、胸甲、护腿、靴子
+    public static int armorDefense(int type) {
+        if (!isArmor(type)) return 0;
+        int[][] defense = {
+                {2, 4, 3, 1},     //铜
+                {2, 6, 5, 2},     //铁
+                {2, 5, 3, 1},     //金
+                {3, 8, 6, 3}      //钻石
+        };
+        return defense[armorMaterialOf(type)][armorSlotOf(type)];
+    }
+
+    //钻石甲每件 +2 韧性，其他材质没有
+    public static double armorToughness(int type) {
+        return armorMaterialOf(type) == 3 ? 2.0 : 0.0;
+    }
+
     //物品的耐久上限：弓 384、弩 465 是原版的，其它按工具表
     public static int itemDurability(int type) {
         if (type == BOW) return 384;
         if (type == CROSSBOW) return 465;
         if (type == FLINT_AND_STEEL) return 64;
+        if (type == SHIELD) return 336;
+
+        //护甲耐久：材料基数 × 部位系数（26.3）
+        if (isArmor(type)) {
+            int mat = armorMaterialOf(type);
+            int material = mat == 0 ? 11 : (mat == 1 ? 15 : (mat == 2 ? 7 : 33));
+            int slot = armorSlotOf(type);
+            int unit = slot == 0 ? 11 : (slot == 1 ? 16 : (slot == 2 ? 15 : 13));
+            return material * unit;
+        }
+
         return toolDurability(type);
     }
 

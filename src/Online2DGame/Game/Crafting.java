@@ -24,6 +24,7 @@ public class Crafting {
             new Recipe(new String[]{"HHH"}, GameMap.BREAD, 1, false),
             new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
             new Recipe(new String[]{"RRR", "R R", "RRR"}, GameMap.FURNACE, 1, false),
+            new Recipe(new String[]{"PPP", "P P", "PPP"}, GameMap.CHEST, 1, false),
             new Recipe(new String[]{"C", "S"}, GameMap.TORCH, 4, false),
             new Recipe(new String[]{"PP", " S", " S"}, GameMap.wooden_hoe, 1, false),
             new Recipe(new String[]{"RR", " S", " S"}, GameMap.stone_hoe, 1, false),
@@ -77,6 +78,7 @@ public class Crafting {
             new Recipe(new String[]{"D D", "DDD", "DDD"}, GameMap.diamond_chestplate, 1, false),
             new Recipe(new String[]{"DDD", "D D", "D D"}, GameMap.diamond_leggings, 1, false),
             new Recipe(new String[]{"D D", "D D"}, GameMap.diamond_boots, 1, false),
+            //盾牌暂时封存，先不放配方（跟弩一样）
             new Recipe(new String[]{"UUU", "U U"}, GameMap.copper_helmet, 1, false),
             new Recipe(new String[]{"U U", "UUU", "UUU"}, GameMap.copper_chestplate, 1, false),
             new Recipe(new String[]{"UUU", "U U", "U U"}, GameMap.copper_leggings, 1, false),
@@ -95,6 +97,139 @@ public class Crafting {
             new Recipe(new String[]{"TT", "TT"}, GameMap.WOOL, 1, false),
             //弩暂时封存，先不放配方
     };
+
+    //合成表里的全部产物，按配方表顺序去重；工作台配方册滚动用
+    private static int[] allOutputsCache;
+
+    public static int[] allRecipeOutputs() {
+        if (allOutputsCache != null) return allOutputsCache;
+
+        java.util.List<Integer> list = new java.util.ArrayList<>();
+
+        for (Recipe r : RECIPES) {
+            if (!list.contains(r.output)) list.add(r.output);
+        }
+
+        allOutputsCache = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) allOutputsCache[i] = list.get(i);
+        return allOutputsCache;
+    }
+
+    //一个产物可能有多个配方，也可能一种材料有多个替代品；这里全部展开
+    private static final java.util.Map<Integer, RecipeInfo[]> VARIANT_CACHE = new java.util.HashMap<>();
+
+    public static RecipeInfo[] recipesForOutput(int output) {
+        RecipeInfo[] cached = VARIANT_CACHE.get(output);
+        if (cached != null) return cached;
+
+        java.util.List<RecipeInfo> list = new java.util.ArrayList<>();
+
+        for (Recipe r : RECIPES) {
+            if (r.output != output) continue;
+
+            java.util.List<Character> chars = new java.util.ArrayList<>();
+            for (String row : r.pattern) {
+                for (char c : row.toCharArray()) {
+                    if (c != ' ' && !chars.contains(c)) chars.add(c);
+                }
+            }
+
+            java.util.List<java.util.Map<Character, Integer>> combos = new java.util.ArrayList<>();
+            combos.add(new java.util.HashMap<>());
+
+            for (char c : chars) {
+                int[] types = itemTypesForSymbol(c);
+                java.util.List<java.util.Map<Character, Integer>> next = new java.util.ArrayList<>();
+
+                for (java.util.Map<Character, Integer> combo : combos) {
+                    for (int type : types) {
+                        java.util.Map<Character, Integer> copy = new java.util.HashMap<>(combo);
+                        copy.put(c, type);
+                        next.add(copy);
+                    }
+                }
+
+                combos = next;
+            }
+
+            for (java.util.Map<Character, Integer> combo : combos) {
+                list.add(new RecipeInfo(r, combo));
+            }
+        }
+
+        RecipeInfo[] result = list.toArray(new RecipeInfo[0]);
+        VARIANT_CACHE.put(output, result);
+        return result;
+    }
+
+    //界面展示用的一份具体配方：九宫格里每一格的材料类型和对应的配方字母
+    public static class RecipeInfo {
+        public final int output;
+        public final int count;
+        public final boolean shapeless;
+        public final int[] cellTypes = new int[9];
+        public final char[] cellSymbols = new char[9];
+
+        private RecipeInfo(Recipe r, java.util.Map<Character, Integer> choices) {
+            this.output = r.output;
+            this.count = r.count;
+            this.shapeless = r.shapeless;
+
+            java.util.Arrays.fill(cellTypes, -1);
+            java.util.Arrays.fill(cellSymbols, ' ');
+
+            for (int row = 0; row < Math.min(3, r.pattern.length); row++) {
+                String line = r.pattern[row];
+                for (int col = 0; col < Math.min(3, line.length()); col++) {
+                    char c = line.charAt(col);
+                    if (c == ' ') continue;
+
+                    int index = row * 3 + col;
+                    cellSymbols[index] = c;
+                    cellTypes[index] = choices.getOrDefault(c, -1);
+                }
+            }
+        }
+    }
+
+    //给自动摆配方用：物品属于哪个配方字母
+    public static char symbolOfItem(int type) {
+        return symbol(type);
+    }
+
+    //一个配方字母能接受的所有物品：圆石/深板岩/石头当同一种，木板/白桦木板也算同一种
+    public static int[] itemTypesForSymbol(char c) {
+        if (c == 'P') return new int[]{GameMap.PLANKS, GameMap.BIRCH_PLANKS};
+        if (c == 'C') return new int[]{GameMap.COAL, GameMap.CHARCOAL};
+        if (c == 'R') return new int[]{GameMap.COBBLESTONE, GameMap.DEEPSLATE, GameMap.STONE};
+
+        int type = itemTypeForSymbol(c);
+        return type >= 0 ? new int[]{type} : new int[0];
+    }
+
+    //配方图案里的字母换成对应的展示物品
+    public static int itemTypeForSymbol(char c) {
+        switch (c) {
+            case 'L': return GameMap.WOOD;
+            case 'P': return GameMap.PLANKS;
+            case 'S': return GameMap.stick;
+            case 'C': return GameMap.COAL;
+            case 'U': return GameMap.COPPER_INGOT;
+            case 'I': return GameMap.IRON_INGOT;
+            case 'G': return GameMap.GOLD_INGOT;
+            case 'D': return GameMap.DIAMOND;
+            case 'W': return GameMap.BIRCH_WOOD;
+            case 'H': return GameMap.WHEAT_ITEM;
+            case 'T': return GameMap.STRING;
+            case 'B': return GameMap.BONE;
+            case 'M': return GameMap.BONE_MEAL;
+            case 'K': return GameMap.BONE_BLOCK;
+            case 'F': return GameMap.FLINT;
+            case 'E': return GameMap.FEATHER;
+            case 'R': return GameMap.COBBLESTONE;
+            default: return -1;
+        }
+    }
 
     //把格子摆的东西拿去比对，能合成就返回产物
     public static ItemStack result(ItemStack[] grid, int size) {
