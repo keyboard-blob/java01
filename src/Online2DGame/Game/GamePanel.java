@@ -46,9 +46,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //存档名和创建时间，null 表示没关联存档（比如测试时直接 new 出来的）
     private String saveName = null;
     private long saveCreated = 0;
-    //离上次自动保存过了多少秒（原版 45 秒存一次）
-    private static final double AUTOSAVE_SECONDS = 45;
-    private double autosaveTimer = 0;
+
+    //后台写盘线程：只在退出、切换世界或崩溃前排队写，平时不跑
+    private static final java.util.concurrent.ExecutorService SAVE_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "java01-save");
+                thread.setDaemon(true);
+                return thread;
+            });
     //游戏循环的计时器，退出世界时要停掉
     private javax.swing.Timer gameTimer = null;
     //ESC 打开的暂停菜单
@@ -92,9 +97,26 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private double eatTime = 0;
     private double eatParticleTick = 0;
     private int eatFoodType = GameMap.AIR;
+    private boolean drinkingPotion = false;
 
-    //饥饿值攒到 10 就掉一格饱食度
+    //饥饿消耗值攒到 4 就掉一格饱和度/饱食度
     private double hungerAccum = 0;
+    //饥饿状态效果：剩余秒数，等级 0 就是饥饿 I
+    private double hungerEffectTime = 0;
+    private int hungerEffectAmplifier = 0;
+
+    //抗火效果：原版抗火药水是 3 分钟
+    private double fireResistanceTime = 0;
+
+    //灵魂沙的减速会黏到跳到空中，直到落到别的方块上才解除
+    private boolean soulSandSlow = false;
+
+    //站在相邻层的下界传送门前方时的累计时间
+    private static final double NETHER_PORTAL_WAIT_SECONDS = 4.0;
+    private double netherPortalTime = 0;
+    private double netherPortalParticleTimer = 0;
+    private double netherPortalLastX = Double.NaN;
+    private double netherPortalLastY = Double.NaN;
     //饿到 0 之后扣血的计时，秒
     private double starveTimer = 0;
 
@@ -142,6 +164,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //场上飞着的箭
     private final java.util.List<Arrow> arrows = new java.util.ArrayList<>();
+
+    //场上飞着的末影珍珠
+    private final java.util.List<EnderPearl> enderPearls = new java.util.ArrayList<>();
 
     //===== 玩家拉弓 =====
     private boolean bowAiming = false;
@@ -199,6 +224,71 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private static final int MOB_CAP = 20;
     private int mobSpawnTick = 0;
 
+    //猪灵交易表，整体按 26.3 原版；喷溅、附魔书、干燥恶魂暂时封印
+    private static final class BarterLoot {
+        final int item;
+        final int minCount;
+        final int maxCount;
+        final int weight;
+
+        BarterLoot(int item, int minCount, int maxCount, int weight) {
+            this.item = item;
+            this.minCount = minCount;
+            this.maxCount = maxCount;
+            this.weight = weight;
+        }
+    }
+
+    //下界堡垒箱子第一池。原版权重 78；我们没有的鞍、马铠、下界疣的部分按比例摊到现有七件上
+    private static final class FortressLoot {
+        final int item;
+        final int minCount;
+        final int maxCount;
+        final double weight;
+
+        FortressLoot(int item, int minCount, int maxCount, double weight) {
+            this.item = item;
+            this.minCount = minCount;
+            this.maxCount = maxCount;
+            this.weight = weight;
+        }
+    }
+
+    private static final double FORTRESS_LOOT_SCALE = 78.0 / 42.0;
+
+    private static final FortressLoot[] FORTRESS_CHEST_LOOT = {
+            new FortressLoot(GameMap.DIAMOND, 1, 3, 5 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.OBSIDIAN, 2, 4, 2 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.GOLD_INGOT, 1, 3, 15 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.gold_chestplate, 1, 1, 5 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.gold_sword, 1, 1, 5 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.IRON_INGOT, 1, 5, 5 * FORTRESS_LOOT_SCALE),
+            new FortressLoot(GameMap.FLINT_AND_STEEL, 1, 1, 5 * FORTRESS_LOOT_SCALE)
+    };
+
+    private static final BarterLoot[] PIGLIN_BARTER_LOOT = {
+            new BarterLoot(GameMap.iron_boots, 1, 1, 8),
+            //喷溅型暂时封印，它的 8 点权重并入直接饮用的抗火药水
+            new BarterLoot(GameMap.POTION_FIRE_RESISTANCE, 1, 1, 16),
+            new BarterLoot(GameMap.WATER_BOTTLE, 1, 1, 10),
+            new BarterLoot(GameMap.IRON_NUGGET, 10, 36, 10),
+            new BarterLoot(GameMap.ENDER_PEARL, 2, 4, 10),
+            new BarterLoot(GameMap.STRING, 3, 9, 20),
+            new BarterLoot(GameMap.QUARTZ, 5, 12, 20),
+            new BarterLoot(GameMap.OBSIDIAN, 1, 1, 40),
+            new BarterLoot(GameMap.FIRE_CHARGE, 1, 1, 40),
+            new BarterLoot(GameMap.CRYING_OBSIDIAN, 1, 3, 40),
+            new BarterLoot(GameMap.LEATHER, 2, 4, 40),
+            new BarterLoot(GameMap.SOUL_SAND, 2, 8, 40),
+            new BarterLoot(GameMap.NETHER_BRICK, 2, 8, 40),
+            new BarterLoot(GameMap.SPECTRAL_ARROW, 6, 12, 40),
+            new BarterLoot(GameMap.GRAVEL, 8, 16, 40),
+            new BarterLoot(GameMap.BLACKSTONE, 8, 16, 40)
+    };
+
+    //每个刷怪笼的倒计时，单位是游戏刻；只存在内存里，重进世界会重新开始
+    private final java.util.Map<Long, Integer> spawnerDelays = new java.util.HashMap<>();
+
     //离玩家太远的生物直接刷没，别一直占着名额
     private static final double MOB_DESPAWN_DISTANCE = 64;
     //友好生物也自然刷新，但频率低一点
@@ -220,9 +310,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //岩浆掉血的累计，还有着火的剩余秒数
     private int lavaTick = 0;
     private double lavaAccum = 0;
+    private double magmaAccum = 0;
+    private double fireBlockAccum = 0;
     private double burnAccum = 0;
     private double burnSeconds = 0;
     private double fireFrame = 0;
+    private double ambientBlockParticleAccum = 0;
 
     //光照窗口上次算的中心，走远了要挪
     private int lightAnchorX = Integer.MIN_VALUE;
@@ -262,6 +355,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int hurtFlash = 0;
     //玩家身上的受击染色，只有真掉血才触发，回血不碰它
     private int playerHurtTint = 0;
+
+    //原版的受击无敌时间：0.5 秒内只吃第一下，后面更大的伤害只补差值
+    private static final double HURT_INVULNERABILITY_SECONDS = 0.5;
+    private double hurtCooldown = 0;
+    private int lastHurtRaw = 0;
+
+    //插在方块上的箭约一分钟消失，玩家和骷髅的都一样
+    private static final int STUCK_ARROW_LIFETIME_FRAMES = 3750;
 
     //空中到过的最高点，落地时算摔落高度
     private double fallPeakY = 0;
@@ -356,7 +457,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //天气过渡速度：0 晴、1 雨、2 雷雨，每秒推进这么多档
     private static final double WEATHER_TRANSITION_SPEED = 0.25;
     private int weather = WEATHER_CLEAR;
+    //天气用原版那样两个独立开关：雨旗和雷旗，雷旗只在雨旗开着时看得出来
+    private boolean rainActive = false;
+    private boolean thunderActive = false;
+    //weatherTimer 是雨旗距离下一次翻转的时间，thunderTimer 是雷旗的
     private double weatherTimer = 0;
+    private double thunderTimer = 0;
     private double weatherIntensity = 0;
     private double lightningTimer = 0;
     private double lightningFlash = 0;
@@ -418,27 +524,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //出生点贴到地表上，别从半空往下掉
             setSpawnOnGround();
 
-            //开局在草地上撒几群动物
-            spawnMobs();
+            //下界预览先不放原版生物，地形确认完再接刷怪
+            if (!gameMap.isNether()) spawnMobs();
             giveStarterItems();
         } else {
             applySave(save);
         }
 
-        //旧存档没有天气字段，补一个晴天计时
-        if (weatherTimer <= 0) {
-            weather = WEATHER_CLEAR;
-            weatherTimer = initialWeatherDuration();
-            weatherIntensity = 0;
-        }
-        if (weather == WEATHER_THUNDER && weatherIntensity <= 0) {
-            weatherIntensity = 2;
-        } else if (weather == WEATHER_RAIN && weatherIntensity <= 0) {
-            weatherIntensity = 1;
-        }
-        if (weather == WEATHER_THUNDER && lightningTimer <= 0) {
-            lightningTimer = 2 + random.nextDouble() * 4;
-        }
+        initWeatherState();
 
         //刚进游戏不算切换快捷栏，先不弹名字
         lastSelectedSlot = selectedSlot;
@@ -470,32 +563,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //新开局的初始物品
     private void giveStarterItems() {
-        hotbar[0]=new ItemStack(GameMap.SPAWN_CHICKEN,64);
-        hotbar[1]=new ItemStack(GameMap.STONE,64);
-
-        hotbar[3]=new ItemStack(GameMap.diamond_pickaxe,64);
-        hotbar[4]=new ItemStack(GameMap.diamond_shovel,1);
-        hotbar[5]=new ItemStack(GameMap.diamond_axe,1);
-        hotbar[6]=new ItemStack(GameMap.WHEAT_SEEDS,64);
-        hotbar[7]=new ItemStack(GameMap.GRAVEL,64);
-        hotbar[8]=new ItemStack(GameMap.COAL,64);
-
-        //背包第一排放刷怪蛋，快捷栏已经满了
-        storage[3]=new ItemStack(GameMap.SPAWN_CHICKEN,16);
-        storage[4]=new ItemStack(GameMap.SPAWN_ZOMBIE,16);
-        storage[5]=new ItemStack(GameMap.SPAWN_SKELETON,16);
-        storage[6]=new ItemStack(GameMap.SPAWN_CREEPER,16);
-        storage[7]=new ItemStack(GameMap.SPAWN_SPIDER,16);
-        storage[8]=new ItemStack(GameMap.SPAWN_PIGLIN,16);
-        storage[9]=new ItemStack(GameMap.SPAWN_ENDERMAN,16);
-        storage[10]=new ItemStack(GameMap.SPAWN_WITHER_SKELETON,16);
-        storage[11]=new ItemStack(GameMap.SPAWN_SHULKER,16);
-        storage[12]=new ItemStack(GameMap.SPAWN_BLAZE,16);
-        storage[13]=new ItemStack(GameMap.SPAWN_GHAST,16);
-        storage[14]=new ItemStack(GameMap.SPAWN_WITHER,16);
-        storage[15]=new ItemStack(GameMap.SPAWN_ENDER_DRAGON,16);
-        storage[16]=new ItemStack(GameMap.ARROW,64);
-        storage[17]=new ItemStack(GameMap.diamond_leggings,1);
+//        hotbar[0]=new ItemStack(GameMap.OBSIDIAN,64);
+//        hotbar[1]=new ItemStack(GameMap.FLINT_AND_STEEL,64);
+//        hotbar[2]=new ItemStack(GameMap.STONE,64);
+//        hotbar[3]=new ItemStack(GameMap.diamond_pickaxe,64);
+//        hotbar[4]=new ItemStack(GameMap.diamond_shovel,1);
+//        hotbar[5]=new ItemStack(GameMap.diamond_axe,1);
+//        hotbar[6]=new ItemStack(GameMap.WHEAT_SEEDS,64);
+//        hotbar[7]=new ItemStack(GameMap.GRAVEL,64);
+//        hotbar[8]=new ItemStack(GameMap.COAL,64);
+//
+//        //背包第一排放刷怪蛋，快捷栏已经满了
+//        storage[3]=new ItemStack(GameMap.SPAWN_CHICKEN,16);
+//        storage[4]=new ItemStack(GameMap.SPAWN_ZOMBIE,16);
+//        storage[5]=new ItemStack(GameMap.SPAWN_SKELETON,16);
+//        storage[6]=new ItemStack(GameMap.SPAWN_CREEPER,16);
+//        storage[7]=new ItemStack(GameMap.SPAWN_SPIDER,16);
+//        storage[8]=new ItemStack(GameMap.SPAWN_PIGLIN,16);
+//        storage[9]=new ItemStack(GameMap.SPAWN_ENDERMAN,16);
+//        storage[10]=new ItemStack(GameMap.SPAWN_WITHER_SKELETON,16);
+//        storage[11]=new ItemStack(GameMap.SPAWN_SHULKER,16);
+//        storage[12]=new ItemStack(GameMap.SPAWN_BLAZE,16);
+//        storage[13]=new ItemStack(GameMap.SPAWN_GHAST,16);
+//        storage[14]=new ItemStack(GameMap.SPAWN_WITHER,16);
+//        storage[15]=new ItemStack(GameMap.SPAWN_ENDER_DRAGON,16);
+//        storage[16]=new ItemStack(GameMap.ARROW,64);
+//        storage[17]=new ItemStack(GameMap.POTATO,1);
     }
 
     //读档：把存档里的状态塞回来
@@ -527,6 +620,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         air = save.air;
         saturation = save.saturation;
         hungerAccum = save.hungerAccum;
+        hungerEffectTime = save.hungerEffectTime;
+        hungerEffectAmplifier = save.hungerEffectAmplifier;
+        fireResistanceTime = save.fireResistanceTime;
+        soulSandSlow = save.soulSandSlow;
         starveTimer = save.starveTimer;
         worldTime = save.worldTime;
         gameDay = save.gameDay > 0 ? save.gameDay : 1;
@@ -534,6 +631,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 ? save.weather : WEATHER_CLEAR;
         weatherTimer = save.weatherTimer;
         weatherIntensity = save.weatherIntensity;
+        rainActive = save.rainActive;
+        thunderActive = save.thunderActive;
+        thunderTimer = save.thunderTimer;
         currentLayer = save.currentLayer;
         selectedSlot = save.selectedSlot;
 
@@ -544,6 +644,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         burnSeconds = save.burnSeconds;
         burnAccum = save.burnAccum;
         lavaAccum = save.lavaAccum;
+        magmaAccum = save.magmaAccum;
+        fireBlockAccum = save.fireBlockAccum;
         airAccum = save.airAccum;
         regenTimer = save.regenTimer;
 
@@ -577,6 +679,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         arrows.clear();
         if (save.arrows != null) arrows.addAll(save.arrows);
 
+        enderPearls.clear();
+        if (save.enderPearls != null) enderPearls.addAll(save.enderPearls);
+
         fallingSands.clear();
         if (save.fallingSands != null) fallingSands.addAll(save.fallingSands);
 
@@ -588,6 +693,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         chests.clear();
         if (save.chests != null) chests.putAll(save.chests);
+
+        spawnerDelays.clear();
+        if (save.spawnerDelays != null) spawnerDelays.putAll(save.spawnerDelays);
 
         cameraSnapped = false;
         lightAnchorX = Integer.MIN_VALUE;
@@ -616,12 +724,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         s.air = air;
         s.saturation = saturation;
         s.hungerAccum = hungerAccum;
+        s.hungerEffectTime = hungerEffectTime;
+        s.hungerEffectAmplifier = hungerEffectAmplifier;
+        s.fireResistanceTime = fireResistanceTime;
+        s.soulSandSlow = soulSandSlow;
         s.starveTimer = starveTimer;
         s.worldTime = worldTime;
         s.gameDay = gameDay;
         s.weather = weather;
         s.weatherTimer = weatherTimer;
         s.weatherIntensity = weatherIntensity;
+        s.rainActive = rainActive;
+        s.thunderActive = thunderActive;
+        s.thunderTimer = thunderTimer;
         s.currentLayer = currentLayer;
         s.selectedSlot = selectedSlot;
 
@@ -629,6 +744,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         s.burnSeconds = burnSeconds;
         s.burnAccum = burnAccum;
         s.lavaAccum = lavaAccum;
+        s.magmaAccum = magmaAccum;
+        s.fireBlockAccum = fireBlockAccum;
         s.airAccum = airAccum;
         s.regenTimer = regenTimer;
 
@@ -640,10 +757,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         s.mobs = new java.util.ArrayList<>(mobs);
         s.drops = new java.util.ArrayList<>(drops);
         s.arrows = new java.util.ArrayList<>(arrows);
+        s.enderPearls = new java.util.ArrayList<>(enderPearls);
         s.fallingSands = new java.util.ArrayList<>(fallingSands);
         s.fireballs = new java.util.ArrayList<>(fireballs);
         s.furnaces = new java.util.HashMap<>(furnaces);
         s.chests = new java.util.HashMap<>(chests);
+        s.spawnerDelays = new java.util.HashMap<>(spawnerDelays);
 
         return s;
     }
@@ -654,10 +773,59 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         saveCreated = created;
     }
 
-    //马上保存一次
+    //做一份完全独立的存档快照：地图、实体、物品和容器都不再引用正在运行的游戏对象
+    private GameSave createSaveSnapshot() {
+        if (saveName == null || gameMap == null) return null;
+
+        GameSave live = toSave();
+        GameMap mapCopy = gameMap.copyForSave();
+
+        //地图先单独复制；其余较小的对象用内存序列化做深拷贝
+        live.map = null;
+        GameSave copy = deepCopySave(live);
+        if (copy == null) return null;
+
+        copy.map = mapCopy;
+        return copy;
+    }
+
+    private static GameSave deepCopySave(GameSave source) {
+        try {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+
+            try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+                out.writeObject(source);
+            }
+
+            try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+                    new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+                return (GameSave) in.readObject();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    //马上保存一次：快照仍在界面线程做，但写盘排进后台队列；退出世界时等它写完
     public void saveNow() {
         if (saveName == null) return;
-        if (SaveManager.write(toSave())) GameApp.touchCachedWorld(saveName);
+
+        GameSave snapshot = createSaveSnapshot();
+        if (snapshot == null) return;
+
+        final String worldName = snapshot.name;
+
+        try {
+            SAVE_EXECUTOR.submit(() -> {
+                if (SaveManager.write(snapshot)) {
+                    GameApp.touchCachedWorld(worldName);
+                }
+            }).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException e) {
+            //写失败就保持现状，不把退出流程弄崩
+        }
     }
 
     //关窗口、退回菜单前用，存不上也不吭声
@@ -745,6 +913,114 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         g2.dispose();
     }
+
+    //给当前光标下的方块或生物画精确轮廓，调试模式才开
+    private void drawTargetOutline(Graphics g) {
+        if (!debugInfoVisible) return;
+
+        double worldX = cameraX + mouseX / (double) blockSize;
+        double worldY = cameraY + mouseY / (double) blockSize;
+
+        //左键优先把大火球拍回去，这时候不画方块或生物的目标
+        Fireball ball = fireballAt(worldX, worldY);
+        if (ball != null && ball.big) return;
+
+        Mob target = mobAt(worldX, worldY);
+        if (target != null) {
+            if (isMobWithinReach(target) && hasLineOfSightTo(worldX, worldY)) {
+                drawMobOutline(g, target);
+            }
+            return;
+        }
+
+        int gridX = (int) Math.floor(worldX);
+        int gridY = (int) Math.floor(worldY);
+        int block = gameMap.getBlock(gridX, gridY, currentLayer);
+
+        if (block == GameMap.AIR || !isValidGrid(gridX, gridY)
+                || !isWithinReach(gridX, gridY)
+                || hasBlockBelow(gridX, gridY, currentLayer)) return;
+
+        drawBlockOutline(g, gridX, gridY, currentLayer, block);
+    }
+
+    //和光标方块高亮同一套颜色
+    private Color targetHighlightColor(int layer) {
+        if (layer == 0) return Color.WHITE;
+        if (layer == 1) return new Color(255, 255, 0, 180);
+        if (layer == GameMap.OUTER_LAYER) return new Color(255, 140, 255, 220);
+        return new Color(0, 170, 255, 200);
+    }
+
+    //把方块单独画到透明底图上，再沿着 alpha 轮廓描边
+    private void drawBlockOutline(Graphics g, int gridX, int gridY, int layer, int block) {
+        int margin = blockSize;
+        int size = blockSize + margin * 2;
+        BufferedImage mask = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D mg = mask.createGraphics();
+
+        BlockRenderer renderer = new BlockRenderer(gameMap, blockSize,
+                gridX - 1.0, gridY - 1.0, currentLayer, true);
+        renderer.setChestStates(chests);
+        renderer.draw(mg, gridX, gridY, layer, block, false);
+        mg.dispose();
+
+        //跟 BlockRenderer 一样的取整方式；不能先减摄像机再乘，否则小数摄像机会差一像素
+        int screenX = gridX * blockSize - (int) (cameraX * blockSize);
+        int screenY = gridY * blockSize - (int) (cameraY * blockSize);
+        drawSilhouette(g, mask, screenX - margin, screenY - margin,
+                targetHighlightColor(layer));
+    }
+
+    private void drawMobOutline(Graphics g, Mob m) {
+        drawMobOutline(g, m, targetHighlightColor(0));
+    }
+
+    private void drawMobOutline(Graphics g, Mob m, Color color) {
+        int mobX = (int) ((m.x - cameraX) * blockSize);
+        int mobY = (int) ((m.y - cameraY) * blockSize);
+
+        int margin = blockSize * 2;
+        int bodyW = Math.max(1, (int) Math.round(m.width() * blockSize));
+        int bodyH = Math.max(1, (int) Math.round(m.height() * blockSize));
+        int regionW = bodyW + margin * 2;
+        int regionH = bodyH + margin * 2;
+        int left = mobX - regionW / 2;
+        int top = mobY - bodyH - margin;
+
+        BufferedImage mask = new BufferedImage(regionW, regionH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D mg = mask.createGraphics();
+
+        MobRenderer.setLightLevel(gameMap.getLight(
+                (int) Math.floor(m.x), (int) Math.floor(m.y - m.height() / 2)));
+        MobRenderer.draw(mg, m, mobX - left, mobY - top, blockSize);
+        mg.dispose();
+
+        //生物都在物理第 0 层，轮廓用它对应的高亮颜色
+        drawSilhouette(g, mask, left, top, color);
+    }
+
+    //透明像素只要上下左右有一个挨着实心，就画成描边；这样孔洞也会被描出来
+    private void drawSilhouette(Graphics g, BufferedImage mask, int offsetX, int offsetY,
+                                Color color) {
+        int w = mask.getWidth();
+        int h = mask.getHeight();
+        g.setColor(color);
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if ((mask.getRGB(x, y) >>> 24) != 0) continue;
+
+                boolean edge = (x > 0 && (mask.getRGB(x - 1, y) >>> 24) != 0)
+                        || (x + 1 < w && (mask.getRGB(x + 1, y) >>> 24) != 0)
+                        || (y > 0 && (mask.getRGB(x, y - 1) >>> 24) != 0)
+                        || (y + 1 < h && (mask.getRGB(x, y + 1) >>> 24) != 0);
+
+                if (edge) g.fillRect(offsetX + x, offsetY + y, 1, 1);
+            }
+        }
+    }
+
     //刷怪蛋对应哪种动物，不是蛋返回 -1
     private int mobTypeOfEgg(int type) {
         if (type == GameMap.SPAWN_COW) return Mob.COW;
@@ -763,6 +1039,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (type == GameMap.SPAWN_GHAST) return Mob.GHAST;
         if (type == GameMap.SPAWN_WITHER) return Mob.WITHER;
         if (type == GameMap.SPAWN_ENDER_DRAGON) return Mob.ENDER_DRAGON;
+        if (type == GameMap.SPAWN_ZOMBIFIED_PIGLIN) return Mob.ZOMBIFIED_PIGLIN;
 
         return -1;
     }
@@ -779,9 +1056,105 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    private void startPiglinBarter(Mob m, double lookX) {
+        if (m.type != Mob.PIGLIN || m.barterTime > 0) return;
+
+        m.barterTime = 6.0;
+        m.walkDir = 0;
+        m.chasing = false;
+        m.aiming = false;
+        m.facingLeft = lookX < m.x;
+    }
+
+    private void dropPiglinBarter(Mob m) {
+        int[] loot = rollPiglinBarter();
+
+        //从猪灵手边往斜上方丢，和原版一样不是直接塞进玩家背包
+        DroppedItem item = new DroppedItem(m.x, m.y - 1.15, loot[0], loot[1]);
+        item.velocityX = (random.nextDouble() - 0.5) * 0.06;
+        item.velocityY = -0.18;
+        item.pickupDelay = 5;
+        drops.add(item);
+    }
+
+    private int[] rollPiglinBarter() {
+        int total = 0;
+        for (BarterLoot loot : PIGLIN_BARTER_LOOT) total += loot.weight;
+        int roll = random.nextInt(total);
+
+        for (BarterLoot loot : PIGLIN_BARTER_LOOT) {
+            if (roll < loot.weight) {
+                int count = loot.minCount;
+                if (loot.maxCount > loot.minCount) {
+                    count += random.nextInt(loot.maxCount - loot.minCount + 1);
+                }
+                return new int[]{loot.item, count};
+            }
+            roll -= loot.weight;
+        }
+
+        return new int[]{GameMap.GRAVEL, 8};
+    }
+
+    private int[] rollFortressChestLoot() {
+        double total = 0;
+        for (FortressLoot loot : FORTRESS_CHEST_LOOT) total += loot.weight;
+
+        double roll = random.nextDouble() * total;
+        for (FortressLoot loot : FORTRESS_CHEST_LOOT) {
+            if (roll < loot.weight) {
+                int count = loot.minCount;
+                if (loot.maxCount > loot.minCount) {
+                    count += random.nextInt(loot.maxCount - loot.minCount + 1);
+                }
+                return new int[]{loot.item, count};
+            }
+            roll -= loot.weight;
+        }
+
+        return new int[]{GameMap.FLINT_AND_STEEL, 1};
+    }
+
+    private void fillFortressChestLoot(ChestState chest) {
+        //原版是 2~4 摞；第二池只有肋骨纹饰和“空”，没有对应物品后这一池就不再额外放东西
+        int rolls = 2 + random.nextInt(3);
+
+        for (int i = 0; i < rolls; i++) {
+            int[] loot = rollFortressChestLoot();
+            int slot = random.nextInt(27);
+
+            for (int tries = 0; tries < 27 && chest.slots[slot] != null; tries++) {
+                slot = (slot + 1) % 27;
+            }
+            if (chest.slots[slot] != null) continue;
+
+            chest.slots[slot] = new ItemStack(loot[0], loot[1]);
+        }
+    }
+
+    private DroppedItem nearestPiglinGold(Mob m) {
+        DroppedItem best = null;
+        double bestDist = 64;
+
+        for (DroppedItem d : drops) {
+            if (d.type != GameMap.GOLD_INGOT || d.count <= 0) continue;
+            double dx = d.x - m.x;
+            double dy = d.y - m.y;
+            if (Math.abs(dx) > 8 || Math.abs(dy) > 2.0) continue;
+
+            double dist = dx * dx + dy * dy;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = d;
+            }
+        }
+        return best;
+    }
+
     //亮度低于阈值才刷怪，地表和地下都找
     private void trySpawnHostile() {
         if (hostileCount() >= MOB_CAP) return;
+        boolean nether = gameMap.isNether();
 
         for (int attempt = 0; attempt < 4; attempt++) {
             boolean right = random.nextBoolean();
@@ -793,18 +1166,38 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //先定种类，才知道要预留几格高
             int type;
             double roll = random.nextDouble();
+            boolean fortressZone = nether && gameMap.isNetherFortressX(x);
 
-            if (roll < 0.32) type = Mob.ZOMBIE;
-            else if (roll < 0.54) type = Mob.SKELETON;
-            else if (roll < 0.72) type = Mob.CREEPER;
-            else if (roll < 0.90) type = Mob.SPIDER;
-            else type = Mob.ENDERMAN;
+            if (nether) {
+                if (fortressZone) {
+                    //堡垒里会出烈焰人、凋灵骷髅、骷髅和僵尸猪灵，岩浆怪和猪灵不刷
+                    if (roll < 0.35) type = Mob.BLAZE;
+                    else if (roll < 0.65) type = Mob.WITHER_SKELETON;
+                    else if (roll < 0.85) type = Mob.SKELETON;
+                    else type = Mob.ZOMBIFIED_PIGLIN;
+                } else {
+                    //下界荒地外面主要刷僵尸猪灵、恶魂和末影人；普通猪灵只有很低概率
+                    if (roll < 0.03) type = Mob.PIGLIN;
+                    else if (roll < 0.48) type = Mob.ZOMBIFIED_PIGLIN;
+                    else if (roll < 0.76) type = Mob.GHAST;
+                    else type = Mob.ENDERMAN;
+                }
+            } else {
+                if (roll < 0.32) type = Mob.ZOMBIE;
+                else if (roll < 0.54) type = Mob.SKELETON;
+                else if (roll < 0.72) type = Mob.CREEPER;
+                else if (roll < 0.90) type = Mob.SPIDER;
+                else type = Mob.ENDERMAN;
+            }
 
             int need = mobBlocks(type);
 
             int y;
-            //一半在地表，一半去矿洞的洞底找
-            if (random.nextBoolean()) {
+            //一半在地表，一半去矿洞的洞底找；堡垒里有时直接刷在桥面上
+            if (fortressZone && gameMap.getNetherFortressDeckY() > 0
+                    && random.nextBoolean()) {
+                y = gameMap.getNetherFortressDeckY();
+            } else if (random.nextBoolean()) {
                 y = gameMap.getSurfaceHeight(x);
             } else {
                 y = findCaveFloor(x, need);
@@ -826,24 +1219,112 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (!roomy) continue;
 
-            //别刷在水里
-            boolean inWater = false;
+            //别刷在水里或岩浆里
+            boolean inFluid = false;
             for (int k = 1; k <= need; k++) {
-                if (isWaterAt(x, y - k)) {
-                    inWater = true;
+                if (isWaterAt(x, y - k) || gameMap.getBlock(x, y - k, 0) == GameMap.LAVA) {
+                    inFluid = true;
                     break;
                 }
             }
-            if (inWater) continue;
+            if (inFluid) continue;
 
-            //亮度太高就不刷
-            if (gameMap.getLight(x, y - 1) > MOB_LIGHT_LIMIT) continue;
+            //亮度太高就不刷；下界最低亮度固定是 8
+            int lightLimit = nether ? 8 : MOB_LIGHT_LIMIT;
+            if (gameMap.getLight(x, y - 1) > lightLimit) continue;
 
             //加之前再数一次，一次刷四只也别冲过上限
             if (hostileCount() >= MOB_CAP) return;
 
             mobs.add(new Mob(type, x + 0.5, y));
         }
+    }
+
+    //刷怪笼：玩家在 16 格内时，每轮在周围 8 格外一点刷 1~2 只，附近最多 6 只
+    private long spawnerKey(int x, int y, int layer) {
+        return ((long) x << 32) | ((long) y << 8) | layer;
+    }
+
+    //原版刷怪笼：16格内激活，倒计时200~799刻，一次尝试4只，附近最多6只，范围9×9×9
+    private void tickSpawners() {
+        int centerX = (int) Math.floor(playerX);
+        int centerY = (int) Math.floor(playerY);
+        int radius = 17;
+
+        for (int x = centerX - radius; x <= centerX + radius; x++) {
+            for (int y = centerY - radius; y <= centerY + radius; y++) {
+                if (!isValidGrid(x, y)) continue;
+
+                for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
+                    if (gameMap.getBlock(x, y, layer) != GameMap.SPAWNER) continue;
+
+                    double spawnerX = x + 0.5;
+                    double spawnerY = y + 0.5;
+                    double dx = playerX - spawnerX;
+                    double dy = playerY - spawnerY;
+                    if (dx * dx + dy * dy > 256.0) continue;
+
+                    long key = spawnerKey(x, y, layer);
+                    int delay = spawnerDelays.getOrDefault(key, 20);
+                    if (delay > 0) {
+                        spawnerDelays.put(key, delay - 1);
+                        continue;
+                    }
+
+                    //已经到上限就冒个烟，等下一轮
+                    if (spawnerBlazesNear(spawnerX, spawnerY) >= 6) {
+                        spawnerDelays.put(key, 200 + random.nextInt(600));
+                        continue;
+                    }
+
+                    int spawned = 0;
+                    for (int attempt = 0; attempt < 4; attempt++) {
+                        if (spawnerBlazesNear(spawnerX, spawnerY) >= 6) break;
+
+                        //原版水平方向是中心多、边上少的三角分布
+                        double spread = (random.nextDouble() - random.nextDouble()) * 4.0;
+                        int xx = (int) Math.floor(spawnerX + spread);
+                        int yy = y + random.nextInt(3) - 1;
+
+                        if (!canSpawnerBlaze(xx, yy)) continue;
+
+                        mobs.add(new Mob(Mob.BLAZE, xx + 0.5, yy));
+                        spawned++;
+                    }
+
+                    if (spawned > 0) {
+                        spawnerDelays.put(key, 200 + random.nextInt(600));
+                    } else {
+                        //没找到位置就下一游戏刻继续试，找到后才开始长冷却
+                        spawnerDelays.put(key, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    private int spawnerBlazesNear(double spawnerX, double spawnerY) {
+        int count = 0;
+        for (Mob m : mobs) {
+            if (m.type == Mob.BLAZE && m.health > 0
+                    && Math.abs(m.x - spawnerX) <= 4.5
+                    && Math.abs(m.y - spawnerY) <= 4.5) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private boolean canSpawnerBlaze(int x, int y) {
+        if (x < 1 || x >= mapWidth - 1 || y < 2 || y >= mapHeigh - 1) return false;
+
+        //烈焰人两格高，刷怪笼不要求脚下有方块
+        if (gameMap.getBlock(x, y, 0) != GameMap.AIR) return false;
+        if (gameMap.getBlock(x, y - 1, 0) != GameMap.AIR) return false;
+
+        //亮到 12 级烈焰人就不刷了
+        if (gameMap.getLight(x, y - 1) > 11) return false;
+        return true;
     }
 
     //场上现在有多少只怪（牛羊猪鸡不算）
@@ -876,8 +1357,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (!roomy) continue;
 
-            //光够暗才刷
-            if (gameMap.getLight(x, y - 1) > MOB_LIGHT_LIMIT) continue;
+            //光够暗才刷；下界最低亮度固定是 8
+            int lightLimit = gameMap.isNether() ? 8 : MOB_LIGHT_LIMIT;
+            if (gameMap.getLight(x, y - 1) > lightLimit) continue;
 
             cands.add(y);
         }
@@ -934,6 +1416,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //友好生物低频自然刷新：白天找玩家附近的草地，每次只出 1~2 只
     private void trySpawnAnimals() {
+        if (gameMap.isNether()) return;
         if (animalCount() >= ANIMAL_CAP) return;
 
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -1077,6 +1560,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             double seconds = deltaTime * 0.016;
 
+            //默认是空闲游荡，只有 AI 主动锁定玩家时才标成追杀
+            m.chasing = false;
+
             //已经死了：末影龙和凋零直接消失，其它生物先倒下再化成粒子
             if (m.health <= 0) {
                 if (m.type == Mob.ENDER_DRAGON || m.type == Mob.WITHER) {
@@ -1109,9 +1595,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             //离玩家太远的怪物和动物直接刷没，不然会一直占着刷怪名额
+            //被激怒的末影人是例外：它会一直追着玩家，不会被距离刷掉
             double despawnDx = m.x - playerX;
             double despawnDy = m.y - playerY;
-            if (despawnDx * despawnDx + despawnDy * despawnDy
+            boolean keepAngryEnder = m.type == Mob.ENDERMAN && m.angry;
+
+            if (!keepAngryEnder && despawnDx * despawnDx + despawnDy * despawnDy
                     > MOB_DESPAWN_DISTANCE * MOB_DESPAWN_DISTANCE) {
                 mobs.remove(i);
                 continue;
@@ -1119,6 +1608,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (m.hurtTime > 0) m.hurtTime--;
             if (m.fleeTime > 0) m.fleeTime -= seconds;
+            if (m.glowingTime > 0) m.glowingTime -= seconds;
+
+            //被打后转火：盯着那个生物，时间到了或者目标没了就回去找玩家
+            if (m.revengeTime > 0) m.revengeTime -= seconds;
+            Mob revengeMob = revengeTargetOf(m);
+            double targetX = revengeMob != null ? revengeMob.x : playerX;
+            double targetY = revengeMob != null ? revengeMob.y : playerY;
 
             //===== 繁殖计时 =====
             if (m.loveTime > 0) {
@@ -1155,6 +1651,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 }
             }
 
+            //猪灵交易：端着金锭看 6 秒，期间站着不动
+            if (m.barterTime > 0) {
+                m.barterTime -= seconds;
+                m.walkDir = 0;
+                m.chasing = false;
+
+                if (m.barterTime <= 0) {
+                    m.barterTime = 0;
+                    dropPiglinBarter(m);
+                }
+            }
+            boolean piglinBartering = m.type == Mob.PIGLIN && m.barterTime > 0;
+
             //到点了就换个主意
             m.aiTimer -= seconds;
 
@@ -1163,8 +1672,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 double roll = Math.random();
 
-                if (roll < 0.45) m.walkDir = 0;
-                else m.walkDir = Math.random() < 0.5 ? -1 : 1;
+                if (roll < 0.45) m.wanderDir = 0;
+                else m.wanderDir = Math.random() < 0.5 ? -1 : 1;
+
+                //先按空闲方向走，AI 锁定玩家后会用 chase 覆盖 walkDir
+                m.walkDir = m.wanderDir;
 
                 //会飞的顺便决定这阵子往上飘、往下飘还是不动
                 if (m.flying()) {
@@ -1219,12 +1731,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             //===== 地面敌对生物的 AI =====
-            if (m.groundHostile() && !m.immobile()) {
-                double dist = Math.abs(playerX - m.x);
-                int toward = playerX < m.x ? -1 : 1;
+            if (m.groundHostile() && !m.immobile() && !piglinBartering) {
+                double dist = Math.abs(targetX - m.x);
+                int toward = targetX < m.x ? -1 : 1;
 
-                //必须看得见玩家，中间被方块挡住就算丢了目标
-                boolean sees = hasLineOfSight(m);
+                //必须看得见目标，中间被方块挡住就算丢了目标
+                boolean sees = revengeMob != null
+                        ? hasLineOfSightToMob(m, revengeMob) : hasLineOfSight(m);
 
                 //看不见人，正在拉弓的骷髅就放弃这一箭
                 if (!sees && m.aiming) {
@@ -1242,26 +1755,38 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 } else if (m.type == Mob.ENDERMAN) {
                     //末影人：只有被盯着头看、或者挨了打，才会追
                     hostileNow = m.angry;
+                } else if (m.type == Mob.ZOMBIFIED_PIGLIN) {
+                    //僵尸猪灵和末影人一样，只有挨了打才追
+                    hostileNow = m.angry;
                 } else if (m.type == Mob.SPIDER) {
                     //蜘蛛：白天中立，晚上不管惹没惹都主动扑上来
                     hostileNow = m.angry || isNight();
                 }
 
+                //有转火目标时，金盔甲、白天这些条件都先不管
+                if (revengeMob != null) hostileNow = true;
+
                 if (!hostileNow) {
-                    m.walkDir = 0;
+                    //中立生物没被惹时不追人，但会自己游荡
+                    m.walkDir = m.wanderDir;
                 } else if (m.type == Mob.CREEPER) {
                     //苦力怕上下也要在同一层附近才算靠近；给起跳留出一格余量
-                    boolean sameLevel = Math.abs(playerY - m.y) <= 2.0;
+                    boolean sameLevel = Math.abs(targetY - m.y) <= 2.0;
 
                     if (m.fuseTime > 0) {
-                        //已经在蓄力：站着不动，玩家离开 3 格才回退
+                        //已经在蓄力：站着不动
                         m.walkDir = 0;
 
-                        //被方块挡住看不见人、或者高度差太大也回退
-                        boolean blocked = !hasLineOfSight(m);
+                        if (m.primed) {
+                            //打火石直接点着的：玩家跑远也不回退，原地攒到炸
+                            m.fuseTime += seconds;
+                        } else {
+                            //自己贴上来点着的：目标离开 3 格、被挡住或者高度差太大就回退
+                            boolean blocked = !sees;
 
-                        if (dist > 3.0 || blocked || !sameLevel) m.fuseTime -= seconds * 6;
-                        else m.fuseTime += seconds;
+                            if (dist > 3.0 || blocked || !sameLevel) m.fuseTime -= seconds * 6;
+                            else m.fuseTime += seconds;
+                        }
                     } else {
                         //没在蓄力：走进 1 格内点火
                         if (dist <= 1.0 && sameLevel) {
@@ -1269,8 +1794,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                             m.fuseTime = 0.001;
                         } else if (dist <= MOB_AGGRO_RANGE && sees) {
                             m.walkDir = toward;
+                            m.chasing = true;
                         } else {
-                            m.walkDir = 0;
+                            //没锁定目标就继续游荡
+                            m.walkDir = m.wanderDir;
                         }
                     }
 
@@ -1283,7 +1810,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         m.walkDir = 0;
                         m.aimTimer += seconds;
 
-                        updateSkeletonAim(m);
+                        updateSkeletonAim(m, targetX, revengeMob != null
+                                ? targetY - revengeMob.height() * 0.75 : playerY - 1.7);
                         m.aimPull = Math.min(1, m.aimTimer / 1.0);
 
                         //拉满了就放箭
@@ -1306,23 +1834,53 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         else if (dist > 6) m.walkDir = toward;    // 追击
                         else m.walkDir = 0;
                     } else {
-                        //看不见或者太远，丢了目标
-                        m.walkDir = 0;
+                        //看不见或者太远，丢了目标就自己游荡
+                        m.walkDir = m.wanderDir;
                     }
                 } else {
-                    //近战：索敌范围内、看得见就追过来，1 格内停下
-                    if (dist <= MOB_AGGRO_RANGE && sees && dist > 1.0) m.walkDir = toward;
-                    else m.walkDir = 0;
+                    //近战：索敌范围内、看得见就追过来；蜘蛛要贴到能咬到的距离
+                    //愤怒的末影人不吃 12 格索敌限制，也隔着墙继续追
+                    double stopDist = m.type == Mob.SPIDER ? 0.4 : 1.0;
+                    boolean enderPursuit = m.type == Mob.ENDERMAN && m.angry;
+                    double chaseRange = enderPursuit ? MOB_DESPAWN_DISTANCE : MOB_AGGRO_RANGE;
+                    boolean canTrack = sees || enderPursuit;
+
+                    if (dist <= chaseRange && canTrack && dist > stopDist) {
+                        m.walkDir = toward;
+                        m.chasing = true;
+                    } else {
+                        //没追人时随便走走，别站着发呆
+                        m.walkDir = m.wanderDir;
+                    }
+                }
+            }
+
+            //猪灵看到地上的金锭会自己走过去捡
+            if (m.type == Mob.PIGLIN && m.barterTime <= 0) {
+                DroppedItem gold = nearestPiglinGold(m);
+
+                if (gold != null) {
+                    double dx = gold.x - m.x;
+
+                    if (Math.abs(dx) <= 0.75 && Math.abs(gold.y - m.y) <= 1.2) {
+                        gold.count--;
+                        if (gold.count <= 0) drops.remove(gold);
+                        startPiglinBarter(m, gold.x);
+                    } else {
+                        m.walkDir = dx > 0 ? 1 : -1;
+                        m.chasing = false;
+                    }
                 }
             }
 
             //===== 远程飞行生物：烈焰人、恶魂 =====
             if (m.type == Mob.BLAZE || m.type == Mob.GHAST) {
-                double dist = Math.abs(playerX - m.x);
-                int toward = playerX < m.x ? -1 : 1;
+                double dist = Math.abs(targetX - m.x);
+                int toward = targetX < m.x ? -1 : 1;
 
-                //被方块挡住就看不见玩家
-                boolean sees = hasLineOfSight(m);
+                //被方块挡住就看不见目标
+                boolean sees = revengeMob != null
+                        ? hasLineOfSightToMob(m, revengeMob) : hasLineOfSight(m);
 
                 //看不见就丢掉目标，蓄力中的也断掉
                 if (!sees && m.shootStage > 0) {
@@ -1358,7 +1916,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                     if (m.shootTimer >= 0.3) {
                         m.shootTimer = 0;
-                        shootFireball(m);
+                        shootFireball(m, targetX, revengeMob != null
+                                ? targetY - revengeMob.height() / 2 : playerY - 0.9);
                         m.shotsLeft--;
 
                         if (m.shotsLeft <= 0) {
@@ -1369,8 +1928,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     }
                 }
 
-                //保持在合适距离：太远靠过去，太近退开；看不见玩家就不追
-                if (!sees) m.walkDir = 0;
+                //保持在合适距离：太远靠过去，太近退开；看不见玩家就自己游荡
+                if (!sees) m.walkDir = m.wanderDir;
                 else if (dist > 10) m.walkDir = toward;
                 else if (dist < 3) m.walkDir = -toward;
                 else m.walkDir = 0;
@@ -1421,15 +1980,16 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //===== 近战挥击 =====
             //中立生物没被激怒就只站着，不会出手
             boolean mayAttack = !m.neutral() || m.angry
-                    || (m.type == Mob.SPIDER && isNight());
+                    || (m.type == Mob.SPIDER && isNight())
+                    || revengeMob != null;
 
             if (m.melee() && mayAttack) {
                 m.attackCooldown = Math.max(0, m.attackCooldown - seconds);
 
-                double reach = Math.abs(playerX - m.x);
+                double reach = Math.abs(targetX - m.x);
 
                 //必须在同一水平面上，不能隔着一层楼打人
-                double levelGap = Math.abs(playerY - m.y);
+                double levelGap = Math.abs(targetY - m.y);
                 boolean onSameLevel = levelGap <= 1.0;
 
                 //蜘蛛用嘴咬，起手距离比其他近战短半格
@@ -1456,9 +2016,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         //落手时再确认一次水平面，跳起来躲开也算躲掉
                         //蜘蛛也按自己缩短后的咬合距离算，不能隔远了还咬到
                         double hitReach = (m.type == Mob.SPIDER) ? 0.5 : 1.6;
-                        if (Math.abs(playerX - m.x) <= hitReach
-                                && Math.abs(playerY - m.y) <= 1.5) {
-                            hurtFrom(3, m.x, 0.05);
+                        if (Math.abs(targetX - m.x) <= hitReach
+                                && Math.abs(targetY - m.y) <= 1.5) {
+                            //僵尸猪灵拿金剑，普通难度伤害 8；其他近战怪先保持原来的 3
+                            int hitDamage = m.type == Mob.ZOMBIFIED_PIGLIN ? 8 : 3;
+
+                            if (revengeMob != null) {
+                                //打的是别的生物：扣对方血，也会把对方的仇恨拉回来
+                                if (revengeMob.health > 0 && !revengeMob.dying) {
+                                    revengeMob.health -= damageAfterMobArmor(revengeMob, hitDamage);
+                                    revengeMob.hurtTime = 5;
+                                    revengeMob.vx = (revengeMob.x < m.x ? -1 : 1) * 0.06;
+                                    if (revengeMob.vy > -0.1) revengeMob.vy = -0.1;
+                                    mobGotAngry(revengeMob, m);
+                                }
+                            } else {
+                                hurtFrom(hitDamage, m.x, 0.05);
+                            }
                         }
                     }
 
@@ -1476,13 +2050,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (m.tpMoveTimer <= 0) {
                     m.tpMoveTimer = 1.0 + random.nextDouble();
 
-                    if (m.walkDir != 0 && m.tpTimer <= 0) {
-                        boolean chasing = m.angry;
-                        double chance = chasing ? 0.30 : 0.10;
+                    if (m.tpTimer <= 0) {
+                        if (m.angry) {
+                            double dist = Math.abs(targetX - m.x);
 
-                        if (random.nextDouble() < chance) {
-                            if (chasing) teleportEndermanTowardPlayer(m);
-                            else teleportEndermanForward(m, m.walkDir);
+                            //被拉远或者被墙挡住，就直接往目标身边闪；平时偶尔也闪一下
+                            if (dist > 8 || !(revengeMob != null
+                                    ? hasLineOfSightToMob(m, revengeMob) : hasLineOfSight(m))) {
+                                teleportEndermanNear(m, targetX, targetY, 6, 3);
+                            } else if (random.nextDouble() < 0.10) {
+                                teleportEndermanNear(m, targetX, targetY, 6, 3);
+                            }
+                        } else if (m.walkDir != 0 && random.nextDouble() < 0.10) {
+                            teleportEndermanForward(m, m.walkDir);
                         }
                     }
                 }
@@ -1490,7 +2070,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             //挨打之后会跑：只有友好生物这样，敌对生物照样追
             boolean fleeing = m.friendly() && m.fleeTime > 0;
-            int dir = fleeing ? (m.x < playerX ? -1 : 1) : m.walkDir;
+            int dir = fleeing ? (m.x < targetX ? -1 : 1) : m.walkDir;
 
             m.moving = dir != 0;
 
@@ -1574,8 +2154,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                     //正在追玩家的敌对生物不怕落差，只有岩浆还是躲
                     //远程的（骷髅、以后的弩猪灵）不凑这个热闹，站得远照样能打
-                    int towardPlayer = playerX < m.x ? -1 : 1;
-                    boolean chasing = m.groundHostile() && !m.ranged() && dir == towardPlayer;
+                    boolean chasing = m.chasing;
 
                     if (wall) {
                         //前面是墙：头顶那格是空的就能跳上去
@@ -1724,20 +2303,47 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (wet && m.burnTime > 0) m.burnTime = 0;
             }
 
-            //掉进岩浆：先着火，然后持续掉血
+            //掉进岩浆：先着火，然后持续掉血；僵尸猪灵不怕火和岩浆
+            boolean fireImmune = m.fireImmune();
             boolean mobInLava = gameMap.getBlock(cellX, (int) Math.floor(m.y - 0.3), 0) == GameMap.LAVA;
-            if (mobInLava) {
+            if (mobInLava && !fireImmune) {
                 m.burnTime = Math.max(m.burnTime, 4);
                 m.lavaTick -= seconds;
                 if (m.lavaTick <= 0) {
                     m.lavaTick = 0.5;
                     m.health -= 2;
                 }
+            } else if (fireImmune) {
+                m.burnTime = 0;
+                m.lavaTick = 0;
             }
 
-            //踩进火里也会烧起来
-            if (gameMap.getBlock(cellX, (int) Math.floor(m.y - 0.3), 0) == GameMap.FIRE) {
+            //踩进火里：既会烧起来，火方块本身也会持续烫血
+            int mobFireBlock = gameMap.getBlock(cellX, (int) Math.floor(m.y - 0.3), 0);
+        boolean mobInFire = mobFireBlock == GameMap.FIRE || mobFireBlock == GameMap.SOUL_FIRE;
+            if (!fireImmune && mobInFire) {
                 m.burnTime = Math.max(m.burnTime, 4);
+                m.fireTick += seconds;
+                while (m.fireTick >= 0.5) {
+                    m.fireTick -= 0.5;
+                    m.health -= 1;
+                    m.hurtTime = 5;
+                }
+            } else {
+                m.fireTick = 0;
+            }
+
+            //岩浆块只烫站在上面的生物
+            boolean mobOnMagma = gameMap.getBlock(cellX, (int) Math.floor(m.y), 0) == GameMap.MAGMA_BLOCK;
+            if (!fireImmune && mobOnMagma) {
+                m.magmaTick += seconds;
+                while (m.magmaTick >= 0.5) {
+                    m.magmaTick -= 0.5;
+                    m.health -= 1;
+                    m.hurtTime = 5;
+                }
+            } else {
+                m.magmaTick = 0;
             }
 
             //末影人：挨打后过一会儿才传送，给玩家一点反应时间
@@ -1746,12 +2352,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 if (m.tpTimer <= 0) {
                     m.tpTimer = 0;
-                    teleportEnderman(m);
+                    teleportEndermanAfterDamage(m);
                 }
             }
 
-            //亡灵生物：白天且露天，太阳会把它烧着；下雨时不烧
-            if (m.undead() && nightFactor() < 0.4 && !isRaining()) {
+            //亡灵生物：白天且露天，太阳会把它烧着；下雨时不烧；下界没有太阳
+            if (!fireImmune && !gameMap.isNether() && m.undead()
+                    && nightFactor() < 0.4 && !isRaining()) {
                 int sx = (int) Math.floor(m.x);
                 int sy = (int) Math.floor(m.y - 0.3);
 
@@ -1760,8 +2367,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 boolean wetNow = gameMap.getBlock(sx, sy, 0) == GameMap.WATER;
 
                 if (exposed && !wetNow) {
-                    //晒着就着火，掉血交给上面统一的着火结算
-                    m.burnTime = Math.max(m.burnTime, 0.5);
+                    if (m.armorHead != 0) {
+                        //戴着头盔就晒不着，改成磨头盔耐久
+                        sunDamageHelmet(m, seconds);
+                    } else {
+                        //没头盔晒着就着火，掉血交给上面统一的着火结算
+                        m.burnTime = Math.max(m.burnTime, 0.5);
+                    }
                 }
             }
 
@@ -1770,19 +2382,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 m.burnTime = 0;
             }
 
-            //末影人碰水会受伤：每半秒掉 1 点
-            if (m.type == Mob.ENDERMAN
-                    && gameMap.getBlock(cellX, (int) Math.floor(m.y - 0.3), 0) == GameMap.WATER) {
+            //末影人碰水或者雨天露天都会受伤：每半秒掉 1 点
+            boolean inWater = gameMap.getBlock(cellX, (int) Math.floor(m.y - 0.3), 0) == GameMap.WATER;
+            boolean rainedOn = endermanExposedToRain(m);
+
+            if (m.type == Mob.ENDERMAN && (inWater || rainedOn)) {
                 m.waterTick -= seconds;
                 if (m.waterTick <= 0) {
                     m.waterTick = 0.5;
                     m.health -= 1;
                     m.hurtTime = 5;
+
+                    //挨了雨淋或水伤就尝试闪到不淋雨、不在水里的落脚点
+                    if (m.health > 0) teleportEndermanAwayFromWaterOrRain(m);
                 }
             }
 
-            //身上着火就每秒掉 1 点血，跟玩家一样
-            if (m.burnTime > 0) {
+            //身上着火就每秒掉 1 点血，跟玩家一样；免疫火的怪不着火也不掉这个血
+            if (!fireImmune && m.burnTime > 0) {
                 m.burnTick += seconds;
 
                 while (m.burnTick >= 1.0) {
@@ -1915,6 +2532,50 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return 1;
     }
 
+    //亡灵白天戴着头盔不会着火，头盔被太阳慢慢磨坏
+    //26.3 的日光判定平均每秒磨 0.4 点耐久，这里按同样的平均速度累计
+    private void sunDamageHelmet(Mob m, double seconds) {
+        if (m.armorHead == 0) return;
+
+        //旧存档里没有这个字段，第一次晒太阳时补成满耐久
+        if (m.armorHeadDurability <= 0) {
+            m.armorHeadDurability = GameMap.itemDurability(m.armorHead);
+        }
+
+        m.armorHeadSunWear += seconds * 0.4;
+
+        while (m.armorHeadSunWear >= 1 && m.armorHead != 0) {
+            m.armorHeadSunWear -= 1;
+            m.armorHeadDurability--;
+
+            if (m.armorHeadDurability <= 0) {
+                m.armorHead = 0;
+                m.armorHeadDurability = 0;
+                m.armorHeadSunWear = 0;
+            }
+        }
+    }
+
+    //穿上护甲后按原版公式减伤，身上没有甲就直接返回原伤害
+    private double damageAfterMobArmor(Mob m, double damage) {
+        double armor = 0;
+        double toughness = 0;
+        int[] pieces = {m.armorHead, m.armorChest, m.armorLegs, m.armorFeet};
+
+        for (int piece : pieces) {
+            if (piece == 0) continue;
+            armor += GameMap.armorDefense(piece);
+            toughness += GameMap.armorToughness(piece);
+        }
+
+        if (armor <= 0) return damage;
+
+        double divisor = 2 + toughness / 4;
+        double effective = Math.max(armor / 5, armor - damage / divisor);
+        effective = Math.min(20, effective);
+        return damage * (1 - effective / 25);
+    }
+
     //砍一只动物
     private void hitMob(Mob m) {
         long now = System.currentTimeMillis();
@@ -1923,9 +2584,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (now - lastHitTime < attackCooldownMs()) return;
         lastHitTime = now;
 
-        m.health -= meleeDamage();
+        m.health -= damageAfterMobArmor(m, meleeDamage());
         m.hurtTime = 5;
         m.fleeTime = 4;
+
+        //近战命中扣耐久：剑/锄 1，斧/镐/铲 2，剪刀和空手不扣
+        ItemStack meleeWeapon = hotbar[selectedSlot];
+        if (meleeWeapon != null) {
+            useToolOnce(0, meleeDurabilityCost(meleeWeapon.type));
+        }
+
+        //每命中一次攻击：原版 0.1 消耗值
+        addExhaustion(0.1);
 
         //被打退一段：往背离玩家那边推
         //普通攻击的击退比爆炸轻得多，但比刚才稍微大一点
@@ -1944,8 +2614,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     }
 
+    //被别的生物打中后，暂时盯住那个生物；目标没了就清掉
+    private Mob revengeTargetOf(Mob m) {
+        if (m.revengeTarget == null) return null;
+
+        if (m.revengeTime <= 0 || m.revengeTarget == m
+                || m.revengeTarget.health <= 0 || m.revengeTarget.dying
+                || !mobs.contains(m.revengeTarget)) {
+            m.revengeTarget = null;
+            m.revengeTime = 0;
+            return null;
+        }
+
+        return m.revengeTarget;
+    }
+
     //中立生物挨打（近战或者箭）都会记仇
     private void mobGotAngry(Mob m) {
+        mobGotAngry(m, null);
+    }
+
+    private void mobGotAngry(Mob m, Mob attacker) {
+        if (attacker != null && attacker != m && attacker.health > 0) {
+            m.revengeTarget = attacker;
+            m.revengeTime = 30;
+        }
+
         if (m.type == Mob.ENDERMAN) {
             m.angry = true;
             m.tpTimer = 0.5;
@@ -1955,6 +2649,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             for (Mob other : mobs) {
                 if (other.type == Mob.PIGLIN && Math.abs(other.x - m.x) <= 16) {
                     other.angry = true;
+                    if (attacker != null && attacker.health > 0) {
+                        other.revengeTarget = attacker;
+                        other.revengeTime = 30;
+                    }
+                }
+            }
+        } else if (m.type == Mob.ZOMBIFIED_PIGLIN) {
+            //原版要挨打后还活着，才会惊动附近的僵尸猪灵；一击打死就传不出去
+            if (m.health > 0) {
+                for (Mob other : mobs) {
+                    if (other.type == Mob.ZOMBIFIED_PIGLIN && Math.abs(other.x - m.x) <= 16) {
+                        other.angry = true;
+                        if (attacker != null && attacker.health > 0) {
+                            other.revengeTarget = attacker;
+                            other.revengeTime = 30;
+                        }
+                    }
                 }
             }
         }
@@ -2027,6 +2738,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 //原版猪灵死亡不掉落任何物品
                 break;
 
+            case Mob.ZOMBIFIED_PIGLIN:
+                dropIf(GameMap.ROTTEN_FLESH, random.nextInt(2), x, y);       // 0~1，各 50%
+                dropIf(GameMap.GOLD_NUGGET, random.nextInt(2), x, y);        // 0~1，各 50%
+                if (random.nextDouble() < 0.025) {
+                    dropIf(GameMap.GOLD_INGOT, 1, x, y);                     // 2.5%
+                }
+                break;
+
             case Mob.ENDERMAN:
                 dropIf(GameMap.ENDER_PEARL, random.nextInt(2), x, y);   // 0~1
                 break;
@@ -2068,12 +2787,19 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         dropMobEquipment(m);
     }
 
-    //怪物死亡时掉手里的装备：每件 8.5% 中一次，耐久按原版公式随机
+    //怪物死亡时掉装备：手上一件、身上四件，每件独立 8.5%，耐久按原版公式随机
     private void dropMobEquipment(Mob m) {
-        if (m.heldType == GameMap.AIR) return;
+        dropEquipmentPiece(m, m.heldType);
+        dropEquipmentPiece(m, m.armorHead);
+        dropEquipmentPiece(m, m.armorChest);
+        dropEquipmentPiece(m, m.armorLegs);
+        dropEquipmentPiece(m, m.armorFeet);
+    }
+
+    private void dropEquipmentPiece(Mob m, int type) {
+        if (type == GameMap.AIR) return;
         if (random.nextDouble() >= EQUIPMENT_DROP_CHANCE) return;
 
-        int type = m.heldType;
         int max = GameMap.itemDurability(type);
         int durability = max;
 
@@ -2137,6 +2863,16 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //在水里找出路：同一条 y 上左右各扫 6 格
 
+    //末影人挨打后传送：优先闪到玩家身后，不行再落到玩家附近，最后才随机跳
+    private boolean teleportEndermanAfterDamage(Mob m) {
+        double behindX = playerX + (facingLeft ? 2.5 : -2.5);
+
+        if (teleportEndermanNear(m, behindX, playerY, 3, 2)) return true;
+        if (teleportEndermanNear(m, playerX, playerY, 6, 3)) return true;
+
+        return teleportEnderman(m);
+    }
+
     //末影人随机传送：以自己为中心，16 格范围内找个能站的地方
     private boolean teleportEnderman(Mob m) {
         int cx = (int) Math.floor(m.x);
@@ -2147,6 +2883,44 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int ty = cy + random.nextInt(17) - 8;
 
             if (!isEndermanTeleportSpot(tx, ty)) continue;
+
+            teleportEndermanTo(m, tx, ty);
+            return true;
+        }
+
+        return false;
+    }
+
+    //雨天时头上没有东西挡着，就算淋到雨
+    private boolean endermanExposedToRain(Mob m) {
+        if (!isRaining()) return false;
+
+        int x = (int) Math.floor(m.x);
+        if (x < 0 || x >= mapWidth) return false;
+
+        return endermanSpotExposedToRain(m, x, m.y);
+    }
+
+    private boolean endermanSpotExposedToRain(Mob m, int x, double y) {
+        int topY = (int) Math.floor(y - m.height());
+        return topY <= gameMap.getSurfaceHeight(x);
+    }
+
+    //被雨淋或泡水后，试着传送到不淋雨、不在水里的地方
+    private boolean teleportEndermanAwayFromWaterOrRain(Mob m) {
+        int cx = (int) Math.floor(m.x);
+        int cy = (int) Math.floor(m.y);
+
+        for (int i = 0; i < 64; i++) {
+            int tx = cx + random.nextInt(65) - 32;
+            int ty = cy + random.nextInt(33) - 16;
+
+            if (!isEndermanTeleportSpot(tx, ty)) continue;
+            if (isRaining() && endermanSpotExposedToRain(m, tx, ty)) continue;
+
+            //别正好落到玩家身上
+            if (Math.abs(tx + 0.5 - playerX) < 1.2
+                    && Math.abs(ty - playerY) < 1.5) continue;
 
             teleportEndermanTo(m, tx, ty);
             return true;
@@ -2237,21 +3011,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
-    //玩家身上有没有金护具
-    //工程里还没有穿戴系统，先看背包和快捷栏里有没有
+    //玩家身上有没有穿着金护具；只有穿在装备栏里的才算，背包和快捷栏拿着不算
     private boolean playerHasGoldArmor() {
-        for (ItemStack s : hotbar) {
-            if (s != null && isGoldArmor(s.type)) return true;
-        }
-
-        for (ItemStack s : storage) {
-            if (s != null && isGoldArmor(s.type)) return true;
-        }
-
         for (ItemStack s : armor) {
             if (s != null && isGoldArmor(s.type)) return true;
         }
-
         return false;
     }
 
@@ -2405,7 +3169,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //把玩家放到出生点那一列的地表上
     private void setSpawnOnGround() {
         int spawnX = mapWidth / 2;
-        playerX = spawnX;
+        if (gameMap.isNether() && gameMap.getNetherSpawnX() >= 0) {
+            spawnX = gameMap.getNetherSpawnX();
+            playerX = spawnX + 0.5;
+        } else {
+            playerX = spawnX;
+        }
         playerY = gameMap.getSurfaceHeight(spawnX);
         velocityY = 0;
         fallPeakY = playerY;
@@ -2482,6 +3251,21 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         addItemToInventory(type, 1);
     }
 
+    //拾取物品时：副手已经拿着同类物品就优先往里堆；副手空着不往里塞
+    private int addPickedUpItem(int type, int count, int durability, boolean durabilitySet) {
+        if (offhand != null && offhand.type == type && isStackable(type)) {
+            int room = maxStack(type) - offhand.count;
+            if (room > 0) {
+                int put = Math.min(room, count);
+                offhand.count += put;
+                count -= put;
+            }
+        }
+
+        if (count <= 0) return 0;
+        return addItemToInventory(type, count, durability, durabilitySet);
+    }
+
     //挡人的方块，水是能走进去的
     private boolean isSolid(int gridX, int gridY) {
         return isSolidAt(gridX, gridY, 0);
@@ -2490,11 +3274,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //某一层的这格算不算挡住（水、岩浆、火、植物都能穿过去）
     private boolean isSolidAt(int gridX, int gridY, int layer) {
         int block = gameMap.getBlock(gridX, gridY, layer);
+
+        //打开的活板门没有碰撞
+        if (GameMap.isTrapdoorBlock(block) && gameMap.isTrapdoorOpen(gridX, gridY, layer)) return false;
+
         return block != GameMap.AIR && block != GameMap.WATER && block != GameMap.LAVA
                 && block != GameMap.TORCH
                 && block != GameMap.FIRE
+                && block != GameMap.SOUL_FIRE
+                && block != GameMap.NETHER_PORTAL
                 && block != GameMap.SAPLING_BLOCK && block != GameMap.BIRCH_SAPLING_BLOCK
-                && block != GameMap.WHEAT
+                && !BlockRenderer.isCrop(block)
                 && !BlockRenderer.isPlant(block);
     }
 
@@ -2550,6 +3340,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             skyB = (int) Math.round(skyB * (1.0 - grayMix) + gray * grayMix);
         }
 
+        //下界没有天空，空出来的地方是暗红远景
+        if (gameMap.isNether()) {
+            skyR = 33;
+            skyG = 8;
+            skyB = 8;
+        }
+
         g.setColor(new Color(skyR, skyG, skyB));
         g.fillRect(0, 0, getWidth(), getHeight());
 
@@ -2578,6 +3375,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     int layer = layerOrder[i];
                     int block = gameMap.getBlock(x, y, layer);
                     if (block == GameMap.AIR) continue;
+
+                    //玩家同层的火和花草作物留到玩家后面再画
+                    if (layer == 0 && isPlayerLayerForeground(block)) continue;
 
                     renderer.draw(g, x, y, layer, block, i == from);
                 }
@@ -2633,7 +3433,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int ax = (int) ((a.x - cameraX) * blockSize);
             int ay = (int) ((a.y - cameraY) * blockSize);
 
-            java.awt.image.BufferedImage img = Textures.ITEM_IMAGES.get(GameMap.ARROW);
+            java.awt.image.BufferedImage img = Textures.ITEM_IMAGES.get(
+                    a.spectral ? GameMap.SPECTRAL_ARROW : GameMap.ARROW);
             if (img == null) continue;
 
             //箭的贴图本身是斜的，补 45 度才和飞行方向一致
@@ -2644,6 +3445,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             ag.rotate(Math.toRadians(ang), ax, ay);
             ag.drawImage(img, ax - size / 2, ay - size / 2, size, size, null);
             ag.dispose();
+        }
+
+        //飞行中的末影珍珠
+        for (EnderPearl p : enderPearls) {
+            int px = (int) ((p.x - cameraX) * blockSize);
+            int py = (int) ((p.y - cameraY) * blockSize);
+
+            java.awt.image.BufferedImage img = Textures.ITEM_IMAGES.get(GameMap.ENDER_PEARL);
+            if (img == null) continue;
+
+            int size = blockSize * 2 / 3;
+            g.drawImage(img, px - size / 2, py - size / 2, size, size, null);
         }
 
         //挖掘进度，越挖越黑
@@ -2780,9 +3593,27 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
+        //光灵箭的发光描边：亮黄、实色，和层级用的半透明纯黄区分开
+        Color spectralGlow = new Color(255, 250, 70, 255);
+        for (Mob m : mobs) {
+            if (m.glowingTime > 0) {
+                drawMobOutline(g, m, spectralGlow);
+            }
+        }
+
         //身上着火了：前后各糊一层火苗
         if (!dead && burnSeconds > 0) {
             drawFireOverlay(g, pixelX, pixelY, playerWidth, playerHeight);
+        }
+
+        //和玩家同一层的火、花草、作物最后补画，盖在玩家和生物身上
+        for (int fx = startX; fx < endX; fx++) {
+            for (int fy = startY; fy < endY; fy++) {
+                int block = gameMap.getBlock(fx, fy, 0);
+                if (block == GameMap.AIR || !isPlayerLayerForeground(block)) continue;
+
+                renderer.draw(g, fx, fy, 0, block, true);
+            }
         }
 
         //水补画在人后面，泡进去才像是被水包住
@@ -2859,18 +3690,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.setColor(Color.RED);              //够不着
             } else if (hasBlockBelow(gridX, gridY, currentLayer)) {
                 g.setColor(Color.red);              //被下层挡住
-            } else if (currentLayer == 0) {
-                g.setColor(Color.white);
-            } else if (currentLayer == 1) {
-                g.setColor(new Color(255, 255, 0, 180));
-            } else if (currentLayer == GameMap.OUTER_LAYER) {
-                g.setColor(new Color(255, 140, 255, 220));
             } else {
-                g.setColor(new Color(0, 170, 255, 200));
+                g.setColor(targetHighlightColor(currentLayer));
             }
 
-            int screenX = (int) ((gridX - cameraX) * blockSize);
-            int screenY = (int) ((gridY - cameraY) * blockSize);
+            //和方块渲染共用同一套屏幕坐标取整，避免小数摄像机下偏一像素
+            int screenX = gridX * blockSize - (int) (cameraX * blockSize);
+            int screenY = gridY * blockSize - (int) (cameraY * blockSize);
             g.drawRect(screenX, screenY, blockSize, blockSize);
 
             //够不着的时候再打个叉，和“被挡住”区分开
@@ -2878,6 +3704,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
             }
+
+            //调试模式下把光标真正指着的方块或生物轮廓描出来
+            if (debugInfoVisible) drawTargetOutline(g);
 
             //鼠标指着动物时画个剑标，表示攻击冷却
             drawAttackIndicator(g);
@@ -2889,11 +3718,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.fillRect(0, 0, getWidth(), getHeight());
             }
 
+            //下界传送门的紫色读条遮罩（在 HUD 下面，不挡状态栏）
+            drawNetherPortalOverlay(g);
+
             HudRenderer.draw(g, getWidth(), getHeight(),
                 hp, maxHp, hg, maxHg, am, maxAm,
-                saturation, hurtFlash, foodFlash,
+                saturation, hurtFlash, foodFlash, hasHungerEffect(),
                 hotbar, selectedSlot, offhand,
                 headUnderwater() || air < MAX_AIR, air, airBurstIndex);
+        }
+
+        if (!inventoryOpen && !tableOpen && !furnaceOpen && !chestOpen && !paused && !dead) {
+            drawStatusEffectHud(g);
         }
 
         drawHotbarName(g);
@@ -3015,6 +3851,99 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int x = (getWidth() - size.width) / 2;
         int y = getHeight() - 124;
         drawNamePanel(g, hotbarName, x, y, (float) alpha);
+    }
+
+    //右上角的饥饿效果小图标，打开背包时会换成背包右边的效果列表
+    private void drawStatusEffectHud(Graphics g) {
+        int size = 22;
+        int x = getWidth() - size - 14;
+        int y = 14;
+
+        if (hasHungerEffect() && Textures.HUNGER_EFFECT_ICON != null) {
+            drawStatusIcon(g, Textures.HUNGER_EFFECT_ICON, x, y, size);
+            y += size + 6;
+        }
+
+        if (hasFireResistance() && Textures.FIRE_RESISTANCE_ICON != null) {
+            drawStatusIcon(g, Textures.FIRE_RESISTANCE_ICON, x, y, size);
+        }
+    }
+
+    private void drawStatusIcon(Graphics g, BufferedImage icon, int x, int y, int size) {
+        g.setColor(new Color(0, 0, 0, 130));
+        g.fillRoundRect(x - 3, y - 3, size + 6, size + 6, 5, 5);
+        g.setColor(new Color(95, 95, 105, 180));
+        g.drawRoundRect(x - 3, y - 3, size + 6, size + 6, 5, 5);
+        g.drawImage(icon, x, y, size, size, null);
+    }
+
+    //背包/工作台右边显示当前效果：名称和剩余时间
+    private void drawInventoryEffects(Graphics g, int px, int py, int panelW) {
+        if (!hasHungerEffect() && !hasFireResistance()) return;
+
+        int x = px + panelW + 14;
+        int y = py + 14;
+
+        if (hasHungerEffect()) {
+            drawInventoryEffectCard(g, x, y, Textures.HUNGER_EFFECT_ICON,
+                    hungerEffectName(), hungerEffectTime);
+            y += 60;
+        }
+
+        if (hasFireResistance()) {
+            drawInventoryEffectCard(g, x, y, Textures.FIRE_RESISTANCE_ICON,
+                    "抗火", fireResistanceTime);
+        }
+    }
+
+    private void drawInventoryEffectCard(Graphics g, int x, int y, BufferedImage icon,
+                                         String name, double time) {
+        int w = 190;
+        int h = 52;
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        g2.setColor(new Color(0, 0, 0, 120));
+        g2.fillRoundRect(x, y, w, h, 8, 8);
+        g2.setColor(new Color(72, 72, 80, 230));
+        g2.fillRoundRect(x, y, w, h, 8, 8);
+        g2.setColor(new Color(120, 120, 132));
+        g2.drawRoundRect(x, y, w, h, 8, 8);
+
+        if (icon != null) {
+            g2.drawImage(icon, x + 10, y + 14, 24, 24, null);
+        }
+
+        g2.setFont(new Font("微软雅黑", Font.BOLD, 15));
+        g2.setColor(Color.WHITE);
+        g2.drawString(name, x + 44, y + 22);
+
+        g2.setFont(new Font("微软雅黑", Font.PLAIN, 13));
+        g2.setColor(new Color(205, 205, 210));
+        g2.drawString(formatEffectTime(time), x + 44, y + 41);
+
+        g2.dispose();
+    }
+
+    private String hungerEffectName() {
+        return hungerEffectAmplifier == 0 ? "饥饿" : "饥饿 " + romanLevel(hungerEffectAmplifier + 1);
+    }
+
+    private String romanLevel(int level) {
+        switch (level) {
+            case 1: return "I";
+            case 2: return "II";
+            case 3: return "III";
+            case 4: return "IV";
+            case 5: return "V";
+            default: return String.valueOf(level);
+        }
+    }
+
+    private String formatEffectTime(double seconds) {
+        int total = (int) Math.ceil(Math.max(0, seconds));
+        return (total / 60) + ":" + String.format("%02d", total % 60);
     }
 
     //物品名小面板的尺寸，按文字长度自适应
@@ -3274,7 +4203,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         if (deathButton(1).contains(x, y)) {
-            saveQuietly();
+            GameApp.saveCurrentGameForExit();
             if (gameTimer != null) gameTimer.stop();
             GameApp.showMainMenu();
         }
@@ -3358,7 +4287,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         if (pauseButton(1).contains(x, y)) {
             //保存并退回主菜单
-            saveNow();
+            GameApp.saveCurrentGameForExit();
             if (gameTimer != null) gameTimer.stop();
             GameApp.showMainMenu();
         }
@@ -3481,6 +4410,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.drawRect(x + 1, y + 1, SLOT - 2, SLOT - 2);
             }
         }
+
+        //背包/工作台右边的状态效果列表
+        drawInventoryEffects(g, px, py, panelW);
 
         //吸附在鼠标上的那一堆
         if (cursorStack != null) {
@@ -4507,6 +5439,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (type == GameMap.SHIELD) return false;
         if (type == GameMap.BUCKET || type == GameMap.WATER_BUCKET
                 || type == GameMap.LAVA_BUCKET) return false;
+        //药水按原版不叠放，喝完才好直接换玻璃瓶
+        if (type == GameMap.POTION_FIRE_RESISTANCE
+                || type == GameMap.SPLASH_POTION_FIRE_RESISTANCE) return false;
         return true;
     }
 
@@ -4588,9 +5523,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int type = stack.type;
 
         if (type == GameMap.SHIELD) return true;
-        if (type == GameMap.BOW) return countArrows() > 0;
+        //金锭用来右键猪灵交易，不给它一个右键资格的话主手会直接跳过
+        if (type == GameMap.GOLD_INGOT) return true;
+        if (type == GameMap.POTION_FIRE_RESISTANCE) return true;
+        if (type == GameMap.ENDER_PEARL) return true;
+        if (type == GameMap.BOW) return hasBowArrow();
         if (type == GameMap.CROSSBOW) return stack.loaded || countArrows() > 0;
-        if (isFood(type)) return hg < maxHg;
+        if (isFood(type)) return hg < maxHg
+                || type == GameMap.CARROT || type == GameMap.POTATO;
 
         if (type == GameMap.BUCKET || type == GameMap.WATER_BUCKET
                 || type == GameMap.LAVA_BUCKET) return true;
@@ -4670,11 +5610,43 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return (int) Math.round(amount * (1.0 - g / 25.0));
     }
 
-    //经过护甲的伤害：先磨护甲耐久，再按护甲减伤
-    private void hurtWithArmor(int amount) {
-        if (dead) return;
-        damageArmor(amount);
-        hurt(damageAfterArmor(amount));
+    //经过护甲的伤害：先过无敌时间，再磨护甲耐久，最后按护甲减伤
+    private boolean hurtWithArmor(int amount) {
+        if (dead) return false;
+
+        int effective = hurtAfterInvulnerability(amount);
+        if (effective <= 0) return false;
+
+        //受到一次有效伤害：原版 0.1 消耗值
+        addExhaustion(0.1);
+
+        damageArmor(effective);
+        hurtHp(damageAfterArmor(effective));
+        return true;
+    }
+
+    private void updateHurtCooldown(double deltaTime) {
+        if (hurtCooldown <= 0) return;
+
+        hurtCooldown = Math.max(0, hurtCooldown - deltaTime * 0.016);
+        if (hurtCooldown <= 0) lastHurtRaw = 0;
+    }
+
+    //无敌时间内：伤害不大于上次就完全忽略，更大就只补差值，且不重置计时
+    private int hurtAfterInvulnerability(int amount) {
+        if (dead || amount <= 0) return 0;
+
+        if (hurtCooldown > 0) {
+            if (amount <= lastHurtRaw) return 0;
+
+            int extra = amount - lastHurtRaw;
+            lastHurtRaw = amount;
+            return extra;
+        }
+
+        hurtCooldown = HURT_INVULNERABILITY_SECONDS;
+        lastHurtRaw = amount;
+        return amount;
     }
 
     //每次掉血每件护甲掉 max(1, 伤害/4) 点耐久
@@ -4834,6 +5806,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //玩家是不是走进了最外层方块遮住的区域
+    //玩家所在层要最后补画的方块：火和花草作物
+    private boolean isPlayerLayerForeground(int blockType) {
+        return blockType == GameMap.FIRE || blockType == GameMap.SOUL_FIRE
+                || BlockRenderer.isPlant(blockType)
+                || BlockRenderer.isCrop(blockType);
+    }
+
     private boolean isOuterLayerCoveringPlayer() {
         int left = (int) Math.floor(playerX);
         int right = (int) Math.floor(playerX + 0.5 - 0.0001);
@@ -4879,10 +5858,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //越硬挖得越久，返回-1就是挖不动
     //原版硬度值，-1 表示挖不动
     private double hardnessOf(int blockType) {
+        if (blockType == GameMap.NETHER_PORTAL) return -1;
+        if (blockType == GameMap.BEDROCK) return -1;
         if (blockType == GameMap.TORCH) return 0;
-        if (blockType == GameMap.FIRE) return 0;
+        if (blockType == GameMap.FIRE || blockType == GameMap.SOUL_FIRE) return 0;
         if (blockType == GameMap.SAPLING_BLOCK) return 0;
-        if (BlockRenderer.isPlant(blockType) || blockType == GameMap.WHEAT) return 0;
+        if (BlockRenderer.isPlant(blockType) || BlockRenderer.isCrop(blockType)) return 0;
         if (blockType == GameMap.BIRCH_SAPLING_BLOCK) return 0;
 
         if (blockType == GameMap.SNOW) return 0.2;
@@ -4904,11 +5885,28 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.BIRCH_PLANKS) return 2.0;
         if (blockType == GameMap.CRAFTING_TABLE) return 2.5;
         if (blockType == GameMap.CHEST) return 2.5;
+        if (blockType == GameMap.OAK_TRAPDOOR || blockType == GameMap.BIRCH_TRAPDOOR) return 3.0;
         if (blockType == GameMap.FURNACE) return 3.5;
+
+        //下界方块
+        if (blockType == GameMap.SPAWNER) return 5.0;
+        if (blockType == GameMap.NETHERRACK) return 0.4;
+        if (blockType == GameMap.BLACKSTONE || blockType == GameMap.GILDED_BLACKSTONE) return 1.5;
+        if (blockType == GameMap.SOUL_SAND || blockType == GameMap.SOUL_SOIL) return 0.5;
+        if (blockType == GameMap.NETHER_BRICKS
+                || blockType == GameMap.NETHER_BRICK_STAIRS
+                || blockType == GameMap.NETHER_BRICK_FENCE) return 2.0;
+        if (blockType == GameMap.NETHER_QUARTZ_ORE) return 3.0;
+        if (blockType == GameMap.QUARTZ_BLOCK) return 0.8;
+        if (blockType == GameMap.GLOWSTONE) return 0.3;
+        if (blockType == GameMap.NETHER_GOLD_ORE) return 3.0;
+        if (blockType == GameMap.MAGMA_BLOCK) return 0.5;
 
         if (blockType == GameMap.STONE) return 1.5;
         if (blockType == GameMap.COBBLESTONE) return 2.0;
         if (blockType == GameMap.OBSIDIAN) return 50;
+        if (blockType == GameMap.CRYING_OBSIDIAN) return 50;
+        if (blockType == GameMap.DRIED_GHAST) return 0.5;
         if (blockType == GameMap.DEEPSLATE) return 3.0;
 
         if (blockType == GameMap.COAL_ORE) return 3.0;
@@ -4939,6 +5937,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 GameMap.iron_shovel, GameMap.gold_shovel, GameMap.diamond_shovel);
     }
 
+    //武器和工具的分类，耐久消耗规则不同
+    private boolean isSword(int type) {
+        return isKind(type, GameMap.wooden_sword, GameMap.stone_sword, GameMap.copper_sword,
+                GameMap.iron_sword, GameMap.gold_sword, GameMap.diamond_sword);
+    }
+
+    private boolean isAxe(int type) {
+        return isKind(type, GameMap.wooden_axe, GameMap.stone_axe, GameMap.copper_axe,
+                GameMap.iron_axe, GameMap.gold_axe, GameMap.diamond_axe);
+    }
+
+    private boolean isPickaxe(int type) {
+        return isKind(type, GameMap.wooden_pickaxe, GameMap.stone_pickaxe, GameMap.copper_pickaxe,
+                GameMap.iron_pickaxe, GameMap.gold_pickaxe, GameMap.diamond_pickaxe);
+    }
+
     //这种方块空手采不下来，非得用对路的工具
     private boolean requiresTool(int blockType) {
         return blockType == GameMap.STONE
@@ -4953,7 +5967,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.DEEPSLATE_COPPER_ORE
                 || blockType == GameMap.DEEPSLATE_IRON_ORE
                 || blockType == GameMap.DEEPSLATE_GOLD_ORE
-                || blockType == GameMap.DEEPSLATE_DIAMOND_ORE;
+                || blockType == GameMap.DEEPSLATE_DIAMOND_ORE
+                || blockType == GameMap.SPAWNER
+                || blockType == GameMap.NETHERRACK
+                || blockType == GameMap.BLACKSTONE
+                || blockType == GameMap.GILDED_BLACKSTONE
+                || blockType == GameMap.NETHER_BRICKS
+                || blockType == GameMap.NETHER_BRICK_STAIRS
+                || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.NETHER_QUARTZ_ORE
+                || blockType == GameMap.QUARTZ_BLOCK
+                || blockType == GameMap.NETHER_GOLD_ORE
+                || blockType == GameMap.MAGMA_BLOCK;
     }
 
     //挖这块要攒多少进度：对路的工具按原版公式，空手要慢上好几倍
@@ -5002,7 +6027,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //斧头砍木类，镐子敲石头和熔炉，铲子铲土和草
         if (isAxe && (blockType == GameMap.WOOD || blockType == GameMap.PLANKS
                 || blockType == GameMap.BIRCH_WOOD || blockType == GameMap.BIRCH_PLANKS
-                || blockType == GameMap.CRAFTING_TABLE || blockType == GameMap.CHEST)) return speed;
+                || blockType == GameMap.CRAFTING_TABLE || blockType == GameMap.CHEST
+                || blockType == GameMap.OAK_TRAPDOOR || blockType == GameMap.BIRCH_TRAPDOOR)) return speed;
 
         if (isPickaxe && (blockType == GameMap.STONE || blockType == GameMap.COBBLESTONE
                 || blockType == GameMap.OBSIDIAN || blockType == GameMap.FURNACE
@@ -5011,13 +6037,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.GOLD_ORE || blockType == GameMap.DIAMOND_ORE
                 || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE
                 || blockType == GameMap.DEEPSLATE_COPPER_ORE || blockType == GameMap.DEEPSLATE_IRON_ORE
-                || blockType == GameMap.DEEPSLATE_GOLD_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE)) return speed;
+                || blockType == GameMap.DEEPSLATE_GOLD_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE
+                || blockType == GameMap.SPAWNER || blockType == GameMap.NETHERRACK
+                || blockType == GameMap.BLACKSTONE || blockType == GameMap.GILDED_BLACKSTONE
+                || blockType == GameMap.NETHER_BRICKS || blockType == GameMap.NETHER_BRICK_STAIRS
+                || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.NETHER_QUARTZ_ORE || blockType == GameMap.QUARTZ_BLOCK
+                || blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.MAGMA_BLOCK)) return speed;
 
         if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK
                 || blockType == GameMap.SAND || blockType == GameMap.GRAVEL
                 || blockType == GameMap.SNOW
                 || blockType == GameMap.FARMLAND || blockType == GameMap.FARMLAND_WET
-                || blockType == GameMap.DIRT_PATH)) return speed;
+                || blockType == GameMap.DIRT_PATH
+                || blockType == GameMap.SOUL_SAND || blockType == GameMap.SOUL_SOIL)) return speed;
 
         return 1;
     }
@@ -5101,28 +6134,191 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    //=====状态效果=====
+    private boolean hasHungerEffect() {
+        return hungerEffectTime > 0;
+    }
+
+    private boolean hasFireResistance() {
+        return fireResistanceTime > 0;
+    }
+
+    private void applyFireResistance(double seconds) {
+        if (seconds <= 0) return;
+        fireResistanceTime = Math.max(fireResistanceTime, seconds);
+    }
+
+    //获得或续上饥饿效果。同等级不叠加时间，只把时间补到更长的那个
+    private void applyHungerEffect(double seconds, int amplifier) {
+        if (seconds <= 0 || amplifier < 0) return;
+
+        if (hungerEffectTime <= 0 || amplifier > hungerEffectAmplifier) {
+            hungerEffectAmplifier = amplifier;
+            hungerEffectTime = seconds;
+        } else if (amplifier == hungerEffectAmplifier) {
+            hungerEffectTime = Math.max(hungerEffectTime, seconds);
+        }
+    }
+
+    private void updateStatusEffects(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+
+        if (hungerEffectTime > 0) {
+            hungerEffectTime -= seconds;
+            if (hungerEffectTime <= 0) {
+                hungerEffectTime = 0;
+                hungerEffectAmplifier = 0;
+            }
+        }
+
+        if (fireResistanceTime > 0) {
+            fireResistanceTime -= seconds;
+            if (fireResistanceTime < 0) fireResistanceTime = 0;
+        }
+    }
+
+    //玩家身体有没有压在相邻层的下界传送门方块上（玩家本体在 0 层）
+    private boolean playerInAdjacentNetherPortal() {
+        int playerRank = GameMap.layerRank(0);
+
+        int left = (int) Math.floor(playerX);
+        int right = (int) Math.floor(playerX + 0.5 - 0.0001);
+        int top = (int) Math.floor(playerY - 1.9);
+        int bottom = (int) Math.floor(playerY - 0.0001);
+
+        for (int layer : GameMap.PLAYABLE_LAYERS) {
+            if (Math.abs(GameMap.layerRank(layer) - playerRank) != 1) continue;
+
+            for (int x = left; x <= right; x++) {
+                for (int y = top; y <= bottom; y++) {
+                    if (gameMap.getBlock(x, y, layer) == GameMap.NETHER_PORTAL) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    //站进相邻层的传送门就慢慢读条，走开马上中断
+    private void updateNetherPortal(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+
+        boolean moved = false;
+        if (!Double.isNaN(netherPortalLastX)) {
+            moved = Math.abs(playerX - netherPortalLastX) > 0.0001
+                    || Math.abs(playerY - netherPortalLastY) > 0.0001;
+        }
+        netherPortalLastX = playerX;
+        netherPortalLastY = playerY;
+
+        //走动、跳、掉落、被击退都算移动，经过传送门不会读条
+        if (moved || !playerInAdjacentNetherPortal()) {
+            netherPortalTime = 0;
+            netherPortalParticleTimer = 0;
+            return;
+        }
+
+        netherPortalTime = Math.min(NETHER_PORTAL_WAIT_SECONDS, netherPortalTime + seconds);
+
+        netherPortalParticleTimer -= seconds;
+        if (netherPortalParticleTimer <= 0) {
+            netherPortalParticleTimer = 0.22;
+            spawnTeleportParticles(playerX, playerY);
+        }
+    }
+
+    //传送读条：用传送门方块的动画贴图铺满屏幕，透明度逐渐变成完全不透明
+    private void drawNetherPortalOverlay(Graphics g) {
+        if (netherPortalTime <= 0 || dead) return;
+
+        float amount = (float) Math.min(1.0, netherPortalTime / NETHER_PORTAL_WAIT_SECONDS);
+        if (amount <= 0) return;
+
+        BufferedImage[] frames = Textures.NETHER_PORTAL_OPAQUE_FRAMES;
+
+        if (frames == null || frames.length == 0) {
+            g.setColor(new Color(75, 20, 140, Math.round(255 * amount)));
+            g.fillRect(0, 0, getWidth(), getHeight());
+            return;
+        }
+
+        int frame = (int) ((System.currentTimeMillis() / 50) % frames.length);
+        BufferedImage tile = frames[frame];
+        if (tile == null) return;
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, amount));
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+        //一整块传送门贴图直接拉满屏幕，不再重复铺
+        g2.drawImage(tile, 0, 0, getWidth(), getHeight(), null);
+
+        g2.dispose();
+    }
+
     //饥饿和回血，deltaTime 一帧约 16 毫秒
     private void updateHunger(double deltaTime) {
         double seconds = deltaTime * 0.016;
 
-        //放着不动也会慢慢饿，60 秒 1 点
-        hungerAccum += seconds / 60.0;
+        //原版没有站着不动自动掉饱食度，消耗都来自动作、回血和饥饿
 
-        //真在跑（按着方向键）才额外消耗，每秒 0.5
-        if (sprinting && (left || right)) hungerAccum += seconds * 0.5;
+        //饥饿效果每 tick 额外增加消耗值
+        if (hasHungerEffect()) {
+            double amp = hungerEffectAmplifier;
+            double perTick = 0.005 * (5 * amp * amp + 1);
+            hungerAccum += seconds * 20.0 * perTick;
+        }
 
-        //吃得饱还带着伤，每 0.5 秒回 1 点血，代价是 10 点饥饿值
-        if (hp < maxHp && hg > 15) {
-            regenTimer += seconds;
+        //原版每 4 点消耗值扣 1 点：先扣饱和度，饱和度空了才掉饱食度
+        while (hungerAccum >= 4.0) {
+            hungerAccum -= 4.0;
 
-            while (regenTimer >= 0.5) {
-                regenTimer -= 0.5;
-                hungerAccum += 10;
-                hp++;
-                if (hp > maxHp) hp = maxHp;
+            if (saturation > 0) {
+                saturation = Math.max(0, saturation - 1);
+                continue;
+            }
 
-                //回血也让心闪一下
-                hurtFlash = 20;
+            if (hg > 0) {
+                hg--;
+                foodFlash = 20;
+
+                //饱食度掉下来，饱和度不能比它还高
+                if (saturation > hg) saturation = hg;
+            }
+        }
+
+        //自然回血：
+        //满饥饿且还有饱和度时，每 0.5 秒回 1 点血，消耗 1.5 点饱和度；
+        //没有这种快速回血条件时，饥饿值 >=18 每 4 秒回 1 点血，消耗 6 点饥饿消耗值
+        if (hp < maxHp) {
+            if (hg >= maxHg && saturation > 0) {
+                regenTimer += seconds;
+
+                while (regenTimer >= 0.5 && hp < maxHp && saturation > 0) {
+                    regenTimer -= 0.5;
+                    hp++;
+                    if (hp > maxHp) hp = maxHp;
+
+                    saturation = Math.max(0, saturation - 1.5);
+                    hurtFlash = 20;
+                }
+            } else if (hg >= 18) {
+                regenTimer += seconds;
+
+                while (regenTimer >= 4.0 && hp < maxHp) {
+                    regenTimer -= 4.0;
+                    hp++;
+                    if (hp > maxHp) hp = maxHp;
+
+                    //普通回血不是白给的，原版会加 6 点消耗值
+                    addExhaustion(6.0);
+                    hurtFlash = 20;
+                }
+            } else {
+                regenTimer = 0;
             }
         } else {
             regenTimer = 0;
@@ -5140,25 +6336,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             starveTimer = 0;
         }
 
-        //攒够 10 点先扣饱和度，饱和度空了才掉饱食度
-        while (hungerAccum >= 10) {
-            hungerAccum -= 10;
+        //原版饥饿值低于等于 6 不能冲刺
+        if (hg <= 6) sprinting = false;
+    }
 
-            //只要还剩一点就先把这点吃掉，别留下零头卡着
-            if (saturation > 0) {
-                saturation -= 1;
-                if (saturation < 0) saturation = 0;
-                continue;
-            }
-
-            if (hg > 0) {
-                hg--;
-                foodFlash = 20;
-
-                //饱食度掉下来，饱和度不能比它还高
-                if (saturation > hg) saturation = hg;
-            }
-        }
+    //增加饥饿消耗值。原版每 4 点算一次消耗
+    private void addExhaustion(double amount) {
+        if (amount > 0) hungerAccum += amount;
     }
 
     //能不能吃：苹果、面包、生肉和熟肉
@@ -5167,7 +6351,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || type == GameMap.BEEF || type == GameMap.PORKCHOP
                 || type == GameMap.MUTTON || type == GameMap.CHICKEN_MEAT
                 || type == GameMap.COOKED_BEEF || type == GameMap.COOKED_PORKCHOP
-                || type == GameMap.COOKED_MUTTON || type == GameMap.COOKED_CHICKEN;
+                || type == GameMap.COOKED_MUTTON || type == GameMap.COOKED_CHICKEN
+                || type == GameMap.CARROT || type == GameMap.POTATO
+                || type == GameMap.ROTTEN_FLESH;
     }
 
     //吃苹果：饱食度和饱和度一起加，饱和度不超过饱食度
@@ -5175,6 +6361,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void eatFood() {
         ItemStack hand = handItem(useHand);
         if (hand == null) return;
+
+        //抗火药水不是食物：喝完变玻璃瓶，给 3 分钟抗火
+        if (hand.type == GameMap.POTION_FIRE_RESISTANCE) {
+            applyFireResistance(180.0);
+
+            if (hand.count <= 1) {
+                setHandItem(useHand, new ItemStack(GameMap.GLASS_BOTTLE, 1));
+            } else {
+                hand.count--;
+                int left = addItemToInventory(GameMap.GLASS_BOTTLE, 1);
+                if (left > 0) {
+                    spawnDroppedItem(GameMap.GLASS_BOTTLE, left,
+                            (int) Math.floor(playerX), (int) Math.floor(playerY));
+                }
+            }
+            return;
+        }
 
         int restore;
         double sat;
@@ -5209,6 +6412,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         } else if (hand.type == GameMap.COOKED_CHICKEN) {
             restore = 6;
             sat = 7.2;
+        } else if (hand.type == GameMap.CARROT) {
+            restore = 3;
+            sat = 3.6;
+        } else if (hand.type == GameMap.POTATO) {
+            restore = 1;
+            sat = 0.6;
+        } else if (hand.type == GameMap.ROTTEN_FLESH) {
+            restore = 4;
+            sat = 0.8;
         } else {
             return;
         }
@@ -5216,11 +6428,21 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //饱食度满了就吃不下了
         if (hg >= maxHg) return;
 
+        int eatenType = hand.type;
+
         hg = Math.min(maxHg, hg + restore);
         saturation = Math.min(hg, saturation + sat);
+        foodFlash = 20;
 
         hand.count--;
         if (hand.count <= 0) setHandItem(useHand, null);
+
+        //生鸡肉 30%、腐肉 80% 概率给 30 秒饥饿效果
+        if (eatenType == GameMap.CHICKEN_MEAT && random.nextDouble() < 0.30) {
+            applyHungerEffect(30, 0);
+        } else if (eatenType == GameMap.ROTTEN_FLESH && random.nextDouble() < 0.80) {
+            applyHungerEffect(30, 0);
+        }
     }
 
     //按住右键吃：练满 EAT_SECONDS 才真的吃掉；中途松手、换东西都作废
@@ -5231,25 +6453,31 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         ItemStack hand = handItem(useHand);
 
-        //松手了、手里不是刚才那个吃的、吃饱了，都算中断
+        //松手了、手里不是刚才那个、吃饱了，都算中断；喝药水不看饱食度
         if (!isRightMouseDown || hand == null || hand.type != eatFoodType
-                || hg >= maxHg) {
+                || (!drinkingPotion && hg >= maxHg)) {
             eating = false;
+            drinkingPotion = false;
             eatTime = 0;
             return;
         }
 
         eatTime += seconds;
-        eatParticleTick -= seconds;
 
-        if (eatParticleTick <= 0) {
-            eatParticleTick = 0.12;
-            spawnFoodParticles(eatFoodType);
+        //只有吃东西冒碎屑，喝药水不冒粒子
+        if (!drinkingPotion) {
+            eatParticleTick -= seconds;
+
+            if (eatParticleTick <= 0) {
+                eatParticleTick = 0.12;
+                spawnFoodParticles(eatFoodType);
+            }
         }
 
-        //嚼完了才真的吃下去
+        //嚼完/喝完才真的生效
         if (eatTime >= EAT_SECONDS) {
             eating = false;
+            drinkingPotion = false;
             eatTime = 0;
             eatFood();
         }
@@ -5295,6 +6523,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.GOLD_ORE || blockType == GameMap.DEEPSLATE_GOLD_ORE) return GameMap.RAW_GOLD;
         if (blockType == GameMap.DIAMOND_ORE || blockType == GameMap.DEEPSLATE_DIAMOND_ORE) return GameMap.DIAMOND;
 
+        //下界矿石：金矿掉金粒、萤石掉粉，单独按数量处理
+        if (blockType == GameMap.NETHER_QUARTZ_ORE) return GameMap.QUARTZ;
+        if (blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.GLOWSTONE) return -1;
+
         //石头挖了给圆石，圆石自己掉自己
         if (blockType == GameMap.STONE) return GameMap.COBBLESTONE;
 
@@ -5306,11 +6538,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.GRASS_BLOCK) return GameMap.DIRT;
         if (blockType == GameMap.TORCH) return GameMap.TORCH;
 
-        //火没了就没了，不掉东西
-        if (blockType == GameMap.FIRE) return -1;
+        //火、传送门和基岩不掉东西
+        if (blockType == GameMap.FIRE || blockType == GameMap.SOUL_FIRE
+                || blockType == GameMap.NETHER_PORTAL
+                || blockType == GameMap.BEDROCK) return -1;
 
         //植物和小麦不算方块，掉落单独处理
-        if (BlockRenderer.isPlant(blockType) || blockType == GameMap.WHEAT) return -1;
+        if (BlockRenderer.isPlant(blockType) || BlockRenderer.isCrop(blockType)) return -1;
 
         //树苗种下去是方块，挖回来统一成物品，才叠得起来
         if (blockType == GameMap.SAPLING_BLOCK) return GameMap.SAPLING;
@@ -5325,7 +6559,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //这种方块要几级镐才挖得下东西，0 表示空手也行
     private int requiredPickaxe(int blockType) {
         if (blockType == GameMap.STONE || blockType == GameMap.COAL_ORE || blockType == GameMap.FURNACE
-                || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE) return 1;
+                || blockType == GameMap.DEEPSLATE || blockType == GameMap.DEEPSLATE_COAL_ORE
+                || blockType == GameMap.SPAWNER || blockType == GameMap.NETHERRACK
+                || blockType == GameMap.BLACKSTONE || blockType == GameMap.GILDED_BLACKSTONE
+                || blockType == GameMap.NETHER_BRICKS || blockType == GameMap.NETHER_BRICK_STAIRS
+                || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.NETHER_QUARTZ_ORE || blockType == GameMap.QUARTZ_BLOCK
+                || blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.MAGMA_BLOCK) return 1;
 
         if (blockType == GameMap.OBSIDIAN) return 4;
 
@@ -5358,19 +6598,51 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return pickaxeTier() >= requiredPickaxe(blockType);
     }
 
-    //用掉一次工具耐久，坏了就从那只手里消失
-    private void useToolOnce() {
-        useToolOnce(0);
+    //用掉工具耐久，坏了就从那只手里消失
+    private void useToolOnce(int hand) {
+        useToolOnce(hand, 1);
     }
 
-    private void useToolOnce(int hand) {
+    private void useToolOnce(int hand, int uses) {
+        if (uses <= 0) return;
+
         ItemStack item = handItem(hand);
         if (item == null || !GameMap.isTool(item.type)) return;
 
-        item.durability--;
+        item.durability -= uses;
         if (item.durability <= 0) {
             setHandItem(hand, null);
         }
+    }
+
+    //按正在挖的方块算耐久：瞬间挖掉的算 0，剑挖普通方块算 2，其他工具算 1
+    private int breakDurabilityCost(int itemType, int blockType) {
+        if (itemType == GameMap.SHEARS) {
+            return blockType == GameMap.FIRE || blockType == GameMap.SOUL_FIRE ? 0 : 1;
+        }
+        if (!GameMap.isTool(itemType)) return 0;
+        if (hardnessOf(blockType) <= 0) return 0;
+        if (isSword(itemType)) return 2;
+        return 1;
+    }
+
+    //按近战武器算耐久：剑和锄 1，斧镐铲 2，剪刀打人不掉
+    private int meleeDurabilityCost(int itemType) {
+        if (isSword(itemType) || isHoe(itemType)) return 1;
+        if (isAxe(itemType) || isPickaxe(itemType) || isShovel(itemType)) return 2;
+        return 0;
+    }
+
+    //打火石点苦力怕：锁住引信，让它原地攒到爆炸
+    private void primeCreeper(Mob creeper, ItemStack flintAndSteel) {
+        if (creeper.primed) return;
+
+        creeper.primed = true;
+        if (creeper.fuseTime < 0.001) creeper.fuseTime = 0.001;
+
+        useWeaponOnce(flintAndSteel);
+        swinging = true;
+        swingTime = 0;
     }
 
     //武器（弓、弩）用一次掉一点耐久，坏了就没了
@@ -5447,11 +6719,30 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     drop = GameMap.FLINT;
                 }
 
+                //镶金黑石：有镐时一成概率掉 2~5 金粒，否则掉自己
+                if (brokenType == GameMap.GILDED_BLACKSTONE
+                        && canHarvest(brokenType) && random.nextDouble() < 0.1) {
+                    drop = -1;
+                    spawnDroppedItem(GameMap.GOLD_NUGGET, 2 + random.nextInt(4),
+                            currentGridX, currentGridY);
+                }
+
                 if (drop != -1 && canHarvest(brokenType)) {
                     spawnDroppedItem(drop, 1, currentGridX, currentGridY);
                 }
 
-                useToolOnce();
+                //萤石掉 2~4 萤石粉，下界金矿掉 2~6 金粒
+                if (brokenType == GameMap.GLOWSTONE) {
+                    spawnDroppedItem(GameMap.GLOWSTONE_DUST, 2 + random.nextInt(3),
+                            currentGridX, currentGridY);
+                } else if (brokenType == GameMap.NETHER_GOLD_ORE && canHarvest(brokenType)) {
+                    spawnDroppedItem(GameMap.GOLD_NUGGET, 2 + random.nextInt(5),
+                            currentGridX, currentGridY);
+                }
+
+                ItemStack breakTool = handItem(0);
+                useToolOnce(0, breakTool == null ? 0
+                        : breakDurabilityCost(breakTool.type, brokenType));
 
                 //挖碎了就崩几块碎屑
                 spawnBlockParticles(brokenType, currentGridX, currentGridY);
@@ -5461,9 +6752,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     dropPlantLoot(brokenType, currentGridX, currentGridY);
                 }
 
-                //小麦：熟了给一个麦子加一到三个种子，没熟只给一个种子
-                if (brokenType == GameMap.WHEAT) {
-                    dropWheatLoot(currentGridX, currentGridY);
+                //作物：按种类和生长阶段给收获物
+                if (BlockRenderer.isCrop(brokenType)) {
+                    dropCropLoot(brokenType, currentGridX, currentGridY, currentLayer);
                 }
 
                 //树叶的掉落单独算
@@ -5484,12 +6775,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     dropChestContents(currentGridX, currentGridY, currentLayer);
                 }
 
+                //挖掉黑曜石框后，框着的下界传送门跟着消失
+                if (brokenType == GameMap.OBSIDIAN) {
+                    removeBrokenNetherPortals(currentGridX, currentGridY, currentLayer);
+                }
+
                 //拆完顺手看一眼上面那格还站不站得住
                 checkTorchSupport(currentGridX, currentGridY - 1, currentLayer);
                 checkTorchSupport(currentGridX, currentGridY, currentLayer);
 
-                //挖一格加 0.25 饥饿值
-                hungerAccum += 0.25;
+                //破坏方块：原版每次 0.005 消耗值
+                addExhaustion(0.005);
 
                 breakProgress = 0;
                 breakTargetX = -1;
@@ -5563,15 +6859,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
-            //种子只能点在耕地上，种子是物品不是方块，得放在 isBlock 判断之前
-            if (currentItem.type == GameMap.WHEAT_SEEDS) {
+            //种子/胡萝卜/马铃薯只能点在耕地上，是物品不是方块，得放在 isBlock 判断之前
+            int cropBlock = currentItem.type == GameMap.WHEAT_SEEDS ? GameMap.WHEAT
+                    : currentItem.type == GameMap.CARROT ? GameMap.CARROT_CROP
+                    : currentItem.type == GameMap.POTATO ? GameMap.POTATO_CROP
+                    : -1;
+
+            if (cropBlock != -1) {
                 int ground = gameMap.getBlock(gridX, gridY + 1, currentLayer);
 
                 if (ground != GameMap.FARMLAND && ground != GameMap.FARMLAND_WET) return;
 
                 if (here != GameMap.AIR) return;
 
-                gameMap.plantWheat(gridX, gridY, currentLayer);
+                gameMap.plantCrop(gridX, gridY, currentLayer, cropBlock);
+
+                //胡萝卜和马铃薯本身也能吃，种下去就把刚才的进食动作停掉
+                eating = false;
+                eatTime = 0;
 
                 currentItem.count--;
                 if (currentItem.count <= 0) setHandItem(useHand, null);
@@ -5581,12 +6886,21 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
-            //打火石：点空气，下面有方块就在上面生一把火；点着了才掉耐久
+            //打火石：先看点的是不是黑曜石传送门框，不是就在空气里生火
             if (currentItem.type == GameMap.FLINT_AND_STEEL) {
+                if (tryLightNetherPortal(gridX, gridY, currentLayer)) {
+                    useWeaponOnce(currentItem);
+
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
                 if (here != GameMap.AIR) return;
                 if (!isSolidAt(gridX, gridY + 1, currentLayer)) return;
 
-                gameMap.setBlock(gridX, gridY, currentLayer, GameMap.FIRE);
+                gameMap.setBlock(gridX, gridY, currentLayer,
+                        GameMap.fireForSupport(gameMap.getBlock(gridX, gridY + 1, currentLayer)));
                 useWeaponOnce(currentItem);
 
                 swinging = true;
@@ -5635,6 +6949,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (currentItem.type == GameMap.BIRCH_SAPLING) placeType = GameMap.BIRCH_SAPLING_BLOCK;
 
                 gameMap.setBlock(gridX, gridY, currentLayer, placeType);
+                if (placeType == GameMap.NETHER_BRICK_STAIRS) {
+                    gameMap.setStairsFlipped(gridX, gridY, currentLayer, facingLeft);
+                }
                 currentItem.count--;
                 if (currentItem.count <= 0) setHandItem(useHand, null);
 
@@ -5649,6 +6966,165 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 //空中放沙子会直接往下掉
                 checkSandAt(gridX, gridY, currentLayer);
+            }
+        }
+    }
+
+    //=====下界传送门=====
+    private static final int NETHER_PORTAL_MAX_WIDTH = 21;
+    private static final int NETHER_PORTAL_MAX_HEIGHT = 21;
+
+    //打火石点框里或者黑曜石框本身，都试着找一圈完整的框
+    private boolean tryLightNetherPortal(int clickX, int clickY, int layer) {
+        int[][] around = {
+                {0, 0}, {0, -1}, {0, 1}, {-1, 0}, {1, 0}
+        };
+
+        for (int[] offset : around) {
+            if (lightNetherPortalAtInterior(clickX + offset[0], clickY + offset[1], layer)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    //从框内某一格往四周找到黑曜石边，内部至少 2×3
+    private boolean lightNetherPortalAtInterior(int ix, int iy, int layer) {
+        if (gameMap.getBlock(ix, iy, layer) != GameMap.AIR) return false;
+
+        int leftAir = ix;
+        while (leftAir > 0 && gameMap.getBlock(leftAir - 1, iy, layer) == GameMap.AIR) leftAir--;
+        int leftFrame = leftAir - 1;
+        if (leftFrame < 0 || gameMap.getBlock(leftFrame, iy, layer) != GameMap.OBSIDIAN) return false;
+
+        int rightAir = ix;
+        while (rightAir + 1 < mapWidth
+                && gameMap.getBlock(rightAir + 1, iy, layer) == GameMap.AIR) rightAir++;
+        int rightFrame = rightAir + 1;
+        if (rightFrame >= mapWidth
+                || gameMap.getBlock(rightFrame, iy, layer) != GameMap.OBSIDIAN) return false;
+
+        int topAir = iy;
+        while (topAir > 0 && gameMap.getBlock(ix, topAir - 1, layer) == GameMap.AIR) topAir--;
+        int topFrame = topAir - 1;
+        if (topFrame < 0 || gameMap.getBlock(ix, topFrame, layer) != GameMap.OBSIDIAN) return false;
+
+        int bottomAir = iy;
+        while (bottomAir + 1 < mapHeigh
+                && gameMap.getBlock(ix, bottomAir + 1, layer) == GameMap.AIR) bottomAir++;
+        int bottomFrame = bottomAir + 1;
+        if (bottomFrame >= mapHeigh
+                || gameMap.getBlock(ix, bottomFrame, layer) != GameMap.OBSIDIAN) return false;
+
+        int minX = leftFrame + 1;
+        int maxX = rightFrame - 1;
+        int minY = topFrame + 1;
+        int maxY = bottomFrame - 1;
+
+        int width = maxX - minX + 1;
+        int height = maxY - minY + 1;
+
+        if (width < 2 || height < 3) return false;
+        if (width > NETHER_PORTAL_MAX_WIDTH || height > NETHER_PORTAL_MAX_HEIGHT) return false;
+
+        //上下边框、左右边框都要是黑曜石，框内必须全是空气
+        for (int x = minX; x <= maxX; x++) {
+            if (gameMap.getBlock(x, minY - 1, layer) != GameMap.OBSIDIAN) return false;
+            if (gameMap.getBlock(x, maxY + 1, layer) != GameMap.OBSIDIAN) return false;
+
+            for (int y = minY; y <= maxY; y++) {
+                if (gameMap.getBlock(x, y, layer) != GameMap.AIR) return false;
+            }
+        }
+
+        for (int y = minY; y <= maxY; y++) {
+            if (gameMap.getBlock(minX - 1, y, layer) != GameMap.OBSIDIAN) return false;
+            if (gameMap.getBlock(maxX + 1, y, layer) != GameMap.OBSIDIAN) return false;
+        }
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                gameMap.setBlock(x, y, layer, GameMap.NETHER_PORTAL);
+            }
+        }
+
+        return true;
+    }
+
+    private int[] netherPortalBounds(int px, int py, int layer) {
+        if (gameMap.getBlock(px, py, layer) != GameMap.NETHER_PORTAL) return null;
+
+        int minX = px;
+        while (minX > 0 && gameMap.getBlock(minX - 1, py, layer) == GameMap.NETHER_PORTAL) minX--;
+
+        int maxX = px;
+        while (maxX + 1 < mapWidth
+                && gameMap.getBlock(maxX + 1, py, layer) == GameMap.NETHER_PORTAL) maxX++;
+
+        int minY = py;
+        while (minY > 0 && gameMap.getBlock(px, minY - 1, layer) == GameMap.NETHER_PORTAL) minY--;
+
+        int maxY = py;
+        while (maxY + 1 < mapHeigh
+                && gameMap.getBlock(px, maxY + 1, layer) == GameMap.NETHER_PORTAL) maxY++;
+
+        return new int[]{minX, minY, maxX, maxY};
+    }
+
+    private boolean isNetherPortalFrameValid(int px, int py, int layer) {
+        int[] bounds = netherPortalBounds(px, py, layer);
+        if (bounds == null) return false;
+
+        int minX = bounds[0];
+        int minY = bounds[1];
+        int maxX = bounds[2];
+        int maxY = bounds[3];
+
+        if (maxX - minX + 1 < 2 || maxY - minY + 1 < 3) return false;
+
+        for (int x = minX; x <= maxX; x++) {
+            if (gameMap.getBlock(x, minY - 1, layer) != GameMap.OBSIDIAN) return false;
+            if (gameMap.getBlock(x, maxY + 1, layer) != GameMap.OBSIDIAN) return false;
+
+            for (int y = minY; y <= maxY; y++) {
+                if (gameMap.getBlock(x, y, layer) != GameMap.NETHER_PORTAL) return false;
+            }
+        }
+
+        for (int y = minY; y <= maxY; y++) {
+            if (gameMap.getBlock(minX - 1, y, layer) != GameMap.OBSIDIAN) return false;
+            if (gameMap.getBlock(maxX + 1, y, layer) != GameMap.OBSIDIAN) return false;
+        }
+
+        return true;
+    }
+
+    private void clearNetherPortalAt(int px, int py, int layer) {
+        int[] bounds = netherPortalBounds(px, py, layer);
+        if (bounds == null) return;
+
+        for (int x = bounds[0]; x <= bounds[2]; x++) {
+            for (int y = bounds[1]; y <= bounds[3]; y++) {
+                if (gameMap.getBlock(x, y, layer) == GameMap.NETHER_PORTAL) {
+                    gameMap.setBlock(x, y, layer, GameMap.AIR);
+                }
+            }
+        }
+    }
+
+    //黑曜石框被挖掉后，附近不再完整的传送门要跟着灭掉
+    private void removeBrokenNetherPortals(int x, int y, int layer) {
+        for (int dx = -24; dx <= 24; dx++) {
+            for (int dy = -24; dy <= 24; dy++) {
+                int px = x + dx;
+                int py = y + dy;
+                if (px < 0 || py < 0 || px >= mapWidth || py >= mapHeigh) continue;
+                if (gameMap.getBlock(px, py, layer) != GameMap.NETHER_PORTAL) continue;
+
+                if (!isNetherPortalFrameValid(px, py, layer)) {
+                    clearNetherPortalAt(px, py, layer);
+                }
             }
         }
     }
@@ -5721,15 +7197,52 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 stack.durability, GameMap.itemDurability(stack.type) > 0);
     }
 
-    //小麦：熟了掉一个麦子加一到三个种子，没熟只掉一个种子
-    private void dropWheatLoot(int gridX, int gridY) {
-        int stage = gameMap.getCropStage(gridX, gridY, currentLayer);
+    //作物收获：熟透按原版数量掉，没熟只掉一个
+    private void dropCropLoot(int cropType, int gridX, int gridY, int layer) {
+        dropCropLootByStage(cropType, gameMap.getCropStage(gridX, gridY, layer), gridX, gridY);
+    }
 
-        if (stage >= 7) {
-            spawnDroppedItem(GameMap.WHEAT_ITEM, 1, gridX, gridY);
-            spawnDroppedItem(GameMap.WHEAT_SEEDS, 1 + random.nextInt(3), gridX, gridY);
-        } else {
-            spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, gridX, gridY);
+    private void dropCropLootByStage(int cropType, int stage, int gridX, int gridY) {
+        if (cropType == GameMap.WHEAT) {
+            if (stage >= 7) {
+                spawnDroppedItem(GameMap.WHEAT_ITEM, 1, gridX, gridY);
+                spawnDroppedItem(GameMap.WHEAT_SEEDS, 1 + random.nextInt(3), gridX, gridY);
+            } else {
+                spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, gridX, gridY);
+            }
+            return;
+        }
+
+        if (cropType == GameMap.CARROT_CROP) {
+            if (stage >= 7) {
+                //原版胡萝卜：固定 2 个，再做 3 次 4/7 概率的额外掉落
+                int count = 2;
+                for (int i = 0; i < 3; i++) {
+                    if (random.nextDouble() < 4.0 / 7.0) count++;
+                }
+                spawnDroppedItem(GameMap.CARROT, count, gridX, gridY);
+            } else {
+                spawnDroppedItem(GameMap.CARROT, 1, gridX, gridY);
+            }
+            return;
+        }
+
+        if (cropType == GameMap.POTATO_CROP) {
+            if (stage >= 7) {
+                //原版马铃薯：固定 2 个，再做 3 次 4/7 概率的额外掉落
+                int count = 2;
+                for (int i = 0; i < 3; i++) {
+                    if (random.nextDouble() < 4.0 / 7.0) count++;
+                }
+                spawnDroppedItem(GameMap.POTATO, count, gridX, gridY);
+
+                //成熟马铃薯还有 2% 概率额外掉一个毒马铃薯
+                if (random.nextDouble() < 0.02) {
+                    spawnDroppedItem(GameMap.POISONOUS_POTATO, 1, gridX, gridY);
+                }
+            } else {
+                spawnDroppedItem(GameMap.POTATO, 1, gridX, gridY);
+            }
         }
     }
 
@@ -5927,6 +7440,65 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //粒子往下落一点，慢慢淡出
+    //火焰粒子：给火把和点着的熔炉偶尔冒一颗，数量比刷怪笼少很多
+    private void updateAmbientBlockParticles(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+        ambientBlockParticleAccum += seconds;
+        if (ambientBlockParticleAccum < 0.12) return;
+        ambientBlockParticleAccum = 0;
+
+        int centerX = (int) Math.floor(playerX);
+        int centerY = (int) Math.floor(playerY);
+        int radius = 14;
+
+        for (int x = centerX - radius; x <= centerX + radius; x++) {
+            for (int y = centerY - radius; y <= centerY + radius; y++) {
+                if (!isValidGrid(x, y)) continue;
+
+                for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
+                    int block = gameMap.getBlock(x, y, layer);
+
+                    if (block == GameMap.TORCH) {
+                        if (random.nextDouble() < 0.045) {
+                            spawnAmbientFlameParticle(x, y, false);
+                        }
+                    } else if (block == GameMap.FURNACE && gameMap.isFurnaceLit(x, y)) {
+                        if (random.nextDouble() < 0.065) {
+                            spawnAmbientFlameParticle(x, y, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void spawnAmbientFlameParticle(int gridX, int gridY, boolean furnace) {
+        java.awt.Color[] colors = {
+                new java.awt.Color(255, 205, 65),
+                new java.awt.Color(255, 135, 35),
+                new java.awt.Color(225, 55, 20)
+        };
+
+        double px;
+        double py;
+        if (furnace) {
+            px = gridX + 0.34 + random.nextDouble() * 0.32;
+            py = gridY + 0.12 + random.nextDouble() * 0.18;
+        } else {
+            px = gridX + 0.46 + random.nextDouble() * 0.08;
+            py = gridY + 0.10 + random.nextDouble() * 0.10;
+        }
+
+        Particle p = new Particle(px, py,
+                (random.nextDouble() - 0.5) * 0.004,
+                -0.006 - random.nextDouble() * 0.005,
+                10 + random.nextInt(9),
+                colors[random.nextInt(colors.length)],
+                Math.max(1, blockSize / 16));
+        p.gravity = false;
+        particles.add(p);
+    }
+
     private void updateParticles(double deltaTime) {
         for (int i = particles.size() - 1; i >= 0; i--) {
             Particle p = particles.get(i);
@@ -6111,7 +7683,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             //掉进火里也会被烧掉
-            if (gameMap.getBlock(dropX, dropY, 0) == GameMap.FIRE) {
+            if (gameMap.getBlock(dropX, dropY, 0) == GameMap.FIRE
+                    || gameMap.getBlock(dropX, dropY, 0) == GameMap.SOUL_FIRE) {
                 spawnSmokeParticles(dropX, dropY);
                 drops.remove(i);
                 continue;
@@ -6129,7 +7702,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //离玩家够近就尝试收进背包
             if (Math.abs(d.x - playerX) > 1.2 || Math.abs(d.y - playerY) > 1.4) continue;
 
-            int left = addItemToInventory(d.type, d.count, d.durability, d.durabilitySet);
+            int left = addPickedUpItem(d.type, d.count, d.durability, d.durabilitySet);
 
             if (left <= 0) {
                 drops.remove(i);
@@ -6168,6 +7741,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         ChestState state = chests.get(key);
         if (state == null) {
             state = new ChestState();
+            if (gameMap.isNetherFortressChest(x, y, layer)) {
+                fillFortressChestLoot(state);
+            }
             chests.put(key, state);
         }
         return state;
@@ -6266,7 +7842,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //箱子被挖掉：只倒出这一半自己的 27 格，并解除配对
     private void dropChestContents(int x, int y, int layer) {
         ChestState s = chests.remove(chestKey(x, y, layer));
-        if (s == null) return;
+        if (s == null) {
+            //还没打开过的堡垒箱子被拆，也一样把刚生成的战利品掉出来
+            if (!gameMap.isNetherFortressChest(x, y, layer)) return;
+            s = new ChestState();
+            fillFortressChestLoot(s);
+        }
 
         if (s.hasPartner()) {
             ChestState other = chests.get(chestKey(s.partnerX, s.partnerY, s.partnerLayer));
@@ -6313,7 +7894,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private double fuelSeconds(int type) {
         if (type == GameMap.COAL || type == GameMap.CHARCOAL) return 8 * 8;
         if (type == GameMap.WOOD || type == GameMap.PLANKS) return 8 * 1.5;
+        if (type == GameMap.OAK_TRAPDOOR || type == GameMap.BIRCH_TRAPDOOR) return 8 * 1.5;
         if (type == GameMap.stick) return 8 * 0.5;
+        if (type == GameMap.BLAZE_ROD) return 8 * 12;
+        if (type == GameMap.LAVA_BUCKET) return 8 * 100;
 
         if (type == GameMap.wooden_pickaxe || type == GameMap.wooden_axe
                 || type == GameMap.wooden_shovel || type == GameMap.wooden_sword) return 8;
@@ -6326,6 +7910,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (type == GameMap.RAW_IRON) return GameMap.IRON_INGOT;
         if (type == GameMap.RAW_COPPER) return GameMap.COPPER_INGOT;
         if (type == GameMap.RAW_GOLD) return GameMap.GOLD_INGOT;
+
+        //下界方块烧一下：下界岩出下界砖，矿石出对应产物
+        if (type == GameMap.NETHERRACK) return GameMap.NETHER_BRICK;
+        if (type == GameMap.NETHER_QUARTZ_ORE) return GameMap.QUARTZ;
+        if (type == GameMap.NETHER_GOLD_ORE) return GameMap.GOLD_INGOT;
 
         //原木烧成木炭
         if (type == GameMap.WOOD) return GameMap.CHARCOAL;
@@ -6362,8 +7951,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 double sec = fuelSeconds(s.fuel.type);
 
                 if (sec > 0) {
+                    int fuelType = s.fuel.type;
                     s.fuel.count--;
                     if (s.fuel.count <= 0) s.fuel = null;
+
+                    //岩浆桶烧完在燃料格里留下空桶
+                    if (fuelType == GameMap.LAVA_BUCKET && s.fuel == null) {
+                        s.fuel = new ItemStack(GameMap.BUCKET, 1);
+                    }
 
                     s.burnLeft = sec;
                     s.burnTotal = sec;
@@ -6770,11 +8365,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int above = gameMap.getBlock(gridX, gridY, layer);
         int below = (gridY + 1 < mapHeigh) ? gameMap.getBlock(gridX, gridY + 1, layer) : GameMap.AIR;
 
-        //小麦：底下得是耕地
-        if (above == GameMap.WHEAT) {
+        //作物：底下得是耕地
+        if (BlockRenderer.isCrop(above)) {
             if (below != GameMap.FARMLAND && below != GameMap.FARMLAND_WET) {
                 gameMap.setBlock(gridX, gridY, layer, GameMap.AIR);
-                dropWheatLoot(gridX, gridY);
+                dropCropLoot(above, gridX, gridY, layer);
             }
             return;
         }
@@ -6857,6 +8452,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         inWaterState = swimming;
 
+        //灵魂沙减速会黏住：踩上去后即使跳起来也保持，直到落到别的方块上
+        updateSoulSandSlow();
+
         //跑起来乘 1.6，潜行和举盾都只有四成速度
         double moveSpeed = speed;
         if (inLava) moveSpeed *= 0.3;
@@ -6864,8 +8462,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         else if (sneaking || shielding) moveSpeed *= 0.4;
         else if (sprinting) moveSpeed *= 1.6;
 
+        //灵魂沙上只剩四成；吃东西和喝药水时最高只能按潜行速度走
+        if (soulSandSlow) moveSpeed *= 0.4;
+        if (eating) moveSpeed = Math.min(moveSpeed, speed * 0.4);
+
         //脚下踩的那一格，潜行时用来判断前面还有没有地
         int groundY = (int) Math.floor(playerY);
+
+        //记下这段水平移动距离，给冲刺/游泳计算原版的饱食度消耗
+        double moveStartX = playerX;
 
         //左右分开判，撞墙就贴住墙面，不让自己嵌进方块里
         if (left) {
@@ -6890,6 +8495,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 //同上
             } else {
                 playerX = nextX;
+            }
+        }
+
+        //冲刺每米 0.1，游泳每米 0.01
+        if ((left || right) && !inLava) {
+            double moved = Math.abs(playerX - moveStartX);
+            if (moved > 0) {
+                if (inWater) addExhaustion(0.01 * moved);
+                else if (sprinting) addExhaustion(0.1 * moved);
             }
         }
 
@@ -7074,12 +8688,35 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         boolean inLava = standingIn(GameMap.LAVA);
         boolean inWater = standingIn(GameMap.WATER);
+        boolean onMagma = standingOn(GameMap.MAGMA_BLOCK);
 
         //踩进火里也会烧起来
-        boolean inFire = standingIn(GameMap.FIRE);
+        boolean inFire = standingIn(GameMap.FIRE) || standingIn(GameMap.SOUL_FIRE);
 
         if (inFire) {
             burnSeconds = Math.max(burnSeconds, 4);
+        }
+
+        //火方块本身也会持续烫人，不是只点个着火就完事
+        if (inFire) {
+            fireBlockAccum += seconds;
+            while (fireBlockAccum >= 0.5) {
+                fireBlockAccum -= 0.5;
+                if (!hasFireResistance()) hurt(1);
+            }
+        } else {
+            fireBlockAccum = 0;
+        }
+
+        //岩浆块只烫站在上面的人，不点火
+        if (onMagma) {
+            magmaAccum += seconds;
+            while (magmaAccum >= 0.5) {
+                magmaAccum -= 0.5;
+                if (!hasFireResistance()) hurt(1);
+            }
+        } else {
+            magmaAccum = 0;
         }
 
         //进水或者下雨就立刻灭火；岩浆在后面会重新点着
@@ -7093,7 +8730,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             while (lavaAccum >= 0.5) {
                 lavaAccum -= 0.5;
                 //岩浆不是绕过护甲的伤害；后续着火才是 on_fire，绕过护甲
-                hurtWithArmor(4);
+                if (!hasFireResistance()) hurtWithArmor(4);
             }
         } else {
             lavaAccum = 0;
@@ -7108,11 +8745,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             while (burnAccum >= 1.0) {
                 burnAccum -= 1.0;
-                hurt(1);
+                if (!hasFireResistance()) hurt(1);
             }
         } else {
             burnAccum = 0;
         }
+    }
+
+    //灵魂沙减速的黏性：在落地状态才更新，跳起来时保持上一次的减速
+    private void updateSoulSandSlow() {
+        if (!isJumping) {
+            soulSandSlow = standingOn(GameMap.SOUL_SAND);
+        }
+    }
+
+    //脚底踩着的方块
+    private boolean standingOn(int type) {
+        int gx = (int) Math.floor(playerX + 0.25);
+        int gy = (int) Math.floor(playerY);
+        return gameMap.getBlock(gx, gy, 0) == type;
     }
 
     //脚或者头碰到这种方块都算
@@ -7193,11 +8844,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //吐一发火球：从怪物中间朝玩家身体飞过去
     private void shootFireball(Mob m) {
+        shootFireball(m, playerX, playerY - 0.9);
+    }
+
+    private void shootFireball(Mob m, double tx, double ty) {
         double sx = m.x;
         double sy = m.y - m.height() / 2;
-
-        double tx = playerX;
-        double ty = playerY - 0.9;
 
         double dx = tx - sx;
         double dy = ty - sy;
@@ -7258,8 +8910,51 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 double h = hardnessOf(block);
                 if (h < 0 || h > maxHardness) continue;
 
+                //炸掉的方块按掉落表吐东西；这里不看手上有没有镐
+                dropBlockLootFromExplosion(block, x, y, layer);
                 gameMap.setBlock(x, y, layer, GameMap.AIR);
             }
+        }
+    }
+
+    //爆炸破坏方块时的掉落：跟正常挖差不多，但不检查镐
+    private void dropBlockLootFromExplosion(int blockType, int x, int y, int layer) {
+        if (blockType == GameMap.FURNACE) dropFurnaceContents(x, y);
+        if (blockType == GameMap.CHEST) dropChestContents(x, y, layer);
+
+        int drop = dropOf(blockType);
+
+        //砂砾有一成几率掉燧石
+        if (blockType == GameMap.GRAVEL && random.nextDouble() < 0.1) {
+            drop = GameMap.FLINT;
+        }
+
+        //镶金黑石：一成概率掉 2~5 金粒，否则掉自己
+        if (blockType == GameMap.GILDED_BLACKSTONE && random.nextDouble() < 0.1) {
+            drop = -1;
+            spawnDroppedItem(GameMap.GOLD_NUGGET, 2 + random.nextInt(4), x, y);
+        }
+
+        if (drop != -1) {
+            spawnDroppedItem(drop, 1, x, y);
+        }
+
+        //萤石掉 2~4 萤石粉，下界金矿掉 2~6 金粒
+        if (blockType == GameMap.GLOWSTONE) {
+            spawnDroppedItem(GameMap.GLOWSTONE_DUST, 2 + random.nextInt(3), x, y);
+        } else if (blockType == GameMap.NETHER_GOLD_ORE) {
+            spawnDroppedItem(GameMap.GOLD_NUGGET, 2 + random.nextInt(5), x, y);
+        }
+
+        //植物、作物、树叶的掉落单独算，作物要趁方块还在时读生长阶段
+        if (BlockRenderer.isPlant(blockType)) {
+            dropPlantLoot(blockType, x, y);
+        }
+        if (BlockRenderer.isCrop(blockType)) {
+            dropCropLoot(blockType, x, y, layer);
+        }
+        if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
+            dropLeavesLoot(blockType, x, y);
         }
     }
 
@@ -7278,7 +8973,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int dmg = (int) Math.round(maxDamage * (1 - dist / radius));
             if (dmg <= 0) continue;
 
-            other.health -= dmg;
+            other.health -= damageAfterMobArmor(other, dmg);
             other.hurtTime = 5;
 
             //往炸点外面推，离得越近推得越狠
@@ -7353,14 +9048,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     if (f.deflected && victim.type == Mob.GHAST) {
                         victim.health = 0;
                     } else {
-                        victim.health -= f.damage;
+                        victim.health -= damageAfterMobArmor(victim, f.damage);
                     }
 
                     victim.hurtTime = 5;
                     victim.vx = (victim.x >= f.x ? 1 : -1) * 0.3;
 
-                    //火球点了就着，原版还带燃烧
-                    if (!victim.flying()) {
+                    //火球点了就着，原版还带燃烧；僵尸猪灵免疫火
+                    if (!victim.flying() && !victim.fireImmune()) {
                         victim.burnTime = Math.max(victim.burnTime, 5);
                     }
 
@@ -7415,17 +9110,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         ItemStack held = handItem(useHand);
         boolean holdingBow = held != null && held.type == GameMap.BOW;
 
-        if (!holdingBow || countArrows() <= 0) {
+        if (!holdingBow || !hasBowArrow()) {
             bowAiming = false;
             bowTimer = 0;
             return;
         }
 
-        //松手了，够力、背包里有箭才射出去
+        //松手了，够力、还有能用的箭才射出去
         if (!isRightMouseDown) {
-            if (bowTimer > 0.15 && countArrows() > 0) {
-                shootPlayerArrow();
-                consumeArrow();
+            int arrowType = chooseBowArrowType();
+            if (bowTimer > 0.15 && arrowType != GameMap.AIR) {
+                shootPlayerArrow(arrowType);
+                consumeArrow(arrowType);
                 useWeaponOnce(held);
             }
             bowAiming = false;
@@ -7536,26 +9232,72 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         crossbowKick = 0.15;
     }
 
-    //背包里一共有多少支箭
+    //扔一颗末影珍珠，只按一次右键扔一颗，按住不会连发
+    private void throwEnderPearl(int hand) {
+        ItemStack pearl = handItem(hand);
+        if (pearl == null || pearl.type != GameMap.ENDER_PEARL) return;
+
+        double rad = Math.toRadians(aimAngleToMouse());
+        double speed = 0.55;
+
+        EnderPearl p = new EnderPearl(playerX, playerY - 1.4,
+                Math.cos(rad) * speed, Math.sin(rad) * speed);
+        p.ownerDelay = 6;
+        enderPearls.add(p);
+
+        pearl.count--;
+        if (pearl.count <= 0) setHandItem(hand, null);
+
+        swinging = true;
+        swingTime = 0;
+    }
+
+    //背包里一共有多少支普通箭
     private int countArrows() {
+        return countArrowsOfType(GameMap.ARROW);
+    }
+
+    private int countArrowsOfType(int type) {
         int n = 0;
 
         for (ItemStack s : hotbar) {
-            if (s != null && s.type == GameMap.ARROW) n += s.count;
+            if (s != null && s.type == type) n += s.count;
         }
 
         for (ItemStack s : storage) {
-            if (s != null && s.type == GameMap.ARROW) n += s.count;
+            if (s != null && s.type == type) n += s.count;
         }
 
         return n;
     }
 
-    //射出去一支就少一支
-    private void consumeArrow() {
+    //弓能用的箭：普通箭在背包里优先；副手拿光灵箭时先吃副手
+    private int chooseBowArrowType() {
+        if (offhand != null && offhand.type == GameMap.SPECTRAL_ARROW
+                && offhand.count > 0) {
+            return GameMap.SPECTRAL_ARROW;
+        }
+        if (countArrowsOfType(GameMap.ARROW) > 0) return GameMap.ARROW;
+        if (countArrowsOfType(GameMap.SPECTRAL_ARROW) > 0) return GameMap.SPECTRAL_ARROW;
+        return GameMap.AIR;
+    }
+
+    private boolean hasBowArrow() {
+        return chooseBowArrowType() != GameMap.AIR;
+    }
+
+    //射出去一支就少一支；普通箭不碰光灵箭，光灵箭在副手时先扣副手
+    private void consumeArrow(int type) {
+        if (type == GameMap.SPECTRAL_ARROW && offhand != null
+                && offhand.type == GameMap.SPECTRAL_ARROW && offhand.count > 0) {
+            offhand.count--;
+            if (offhand.count <= 0) offhand = null;
+            return;
+        }
+
         for (int i = 0; i < hotbar.length; i++) {
             ItemStack s = hotbar[i];
-            if (s == null || s.type != GameMap.ARROW) continue;
+            if (s == null || s.type != type) continue;
 
             s.count--;
             if (s.count <= 0) hotbar[i] = null;
@@ -7564,7 +9306,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         for (int i = 0; i < storage.length; i++) {
             ItemStack s = storage[i];
-            if (s == null || s.type != GameMap.ARROW) continue;
+            if (s == null || s.type != type) continue;
 
             s.count--;
             if (s.count <= 0) storage[i] = null;
@@ -7572,8 +9314,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    private void consumeArrow() {
+        consumeArrow(GameMap.ARROW);
+    }
+
     //玩家松手放箭
-    private void shootPlayerArrow() {
+    private void shootPlayerArrow(int arrowType) {
         double pull = Math.min(1, bowTimer / 1.0);
         double speed = 0.35 + 0.25 * pull;
 
@@ -7583,6 +9329,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 Math.cos(rad) * speed, Math.sin(rad) * speed,
                 2 + (int) Math.round(pull * 6), null);
 
+        arrow.spectral = arrowType == GameMap.SPECTRAL_ARROW;
         arrow.ownerDelay = 6;      // 先飞离玩家身体，再开始判自伤
 
         arrows.add(arrow);
@@ -7615,11 +9362,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     continue;
                 }
 
-                //钉在方块上：玩家自己的箭靠近能捡回来，骷髅的箭不能捡
+                //钉在方块上：玩家和骷髅的箭都会在一段时间后消失
+                if (a.stuckLife <= 0) a.stuckLife = STUCK_ARROW_LIFETIME_FRAMES;
+                a.stuckLife--;
+                if (a.stuckLife <= 0) {
+                    arrows.remove(i);
+                    continue;
+                }
+
+                //玩家自己的箭靠近能捡回来，骷髅的箭不能捡
                 if (a.owner == null && !a.fromSkeleton
                         && Math.abs(a.x - playerX) < 1.2
                         && Math.abs(a.y - (playerY - 0.9)) < 1.2) {
-                    int left = addItemToInventory(GameMap.ARROW, 1);
+                    int left = addPickedUpItem(
+                            a.spectral ? GameMap.SPECTRAL_ARROW : GameMap.ARROW, 1, 0, false);
                     if (left == 0) {
                         arrows.remove(i);
                         continue;
@@ -7673,10 +9429,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         continue;
                     }
 
-                    victim.health -= a.damage;
+                    victim.health -= damageAfterMobArmor(victim, a.damage);
                     victim.hurtTime = 5;
                     victim.vx = (a.vx >= 0 ? 1 : -1) * 0.06;
                     if (victim.vy > -0.1) victim.vy = -0.1;
+                    if (a.spectral) victim.glowingTime = Math.max(victim.glowingTime, 10.0);
 
                     //中立生物被箭射中也会记仇
                     mobGotAngry(victim);
@@ -7700,7 +9457,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     a.stuckPlayer = true;
                     a.relX = a.x - playerX;
                     a.relY = a.y - playerY;
-                    a.stuckLife = 3750;
+                    a.stuckLife = STUCK_ARROW_LIFETIME_FRAMES;
                     continue;
                 }
             } else {
@@ -7714,7 +9471,44 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     a.stuckPlayer = true;
                     a.relX = a.x - playerX;
                     a.relY = a.y - playerY;
-                    a.stuckLife = 3750;      // 约一分钟（16ms 一帧）
+                    a.stuckLife = STUCK_ARROW_LIFETIME_FRAMES;      // 约一分钟（16ms 一帧）
+                    continue;
+                }
+
+                //骷髅的箭也会误伤别的生物；被打中的会记仇，回头打放箭的骷髅
+                Mob victim = null;
+                for (Mob mm : mobs) {
+                    if (mm == a.owner) continue;
+                    if (mm.health <= 0 || mm.dying) continue;
+
+                    if (Math.abs(a.x - mm.x) < mm.width() / 2 + 0.25
+                            && a.y > mm.y - mm.height() && a.y < mm.y) {
+                        victim = mm;
+                        break;
+                    }
+                }
+
+                if (victim != null) {
+                    if (victim.type == Mob.ENDERMAN && teleportEnderman(victim)) {
+                        victim.angry = true;
+                        victim.tpTimer = 0;
+                        victim.revengeTarget = a.owner;
+                        victim.revengeTime = 30;
+                        continue;
+                    }
+
+                    victim.health -= damageAfterMobArmor(victim, a.damage);
+                    victim.hurtTime = 5;
+                    victim.vx = (a.vx >= 0 ? 1 : -1) * 0.06;
+                    if (victim.vy > -0.1) victim.vy = -0.1;
+
+                    mobGotAngry(victim, a.owner);
+
+                    //钉在被打中的生物身上，跟着它走
+                    a.stuck = true;
+                    a.stuckMob = victim;
+                    a.relX = a.x - victim.x;
+                    a.relY = a.y - victim.y;
                     continue;
                 }
             }
@@ -7723,8 +9517,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int by = (int) Math.floor(a.y);
 
             if (isSolid(bx, by)) {
-                //钉在方块上，靠近可以捡回来
+                //钉在方块上，靠近可以捡回来；先记下消失倒计时
                 a.stuck = true;
+                a.stuckLife = STUCK_ARROW_LIFETIME_FRAMES;
                 continue;
             }
 
@@ -7735,12 +9530,114 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
-    //骷髅瞄准玩家头部：算出胳膊角度和箭的方向
-    private void updateSkeletonAim(Mob m) {
+    //末影珍珠的飞行、碰撞和传送
+    private void updateEnderPearls(double deltaTime) {
+        for (int i = enderPearls.size() - 1; i >= 0; i--) {
+            EnderPearl p = enderPearls.get(i);
+
+            //比箭矢下坠快一点
+            p.vy += GRAVITY * 0.5 * deltaTime;
+            p.x += p.vx * deltaTime;
+            p.y += p.vy * deltaTime;
+            p.life--;
+            if (p.ownerDelay > 0) p.ownerDelay--;
+
+            Mob hitMob = null;
+            for (Mob m : mobs) {
+                if (m.health <= 0 || m.dying) continue;
+
+                if (Math.abs(p.x - m.x) < m.width() / 2 + 0.15
+                        && p.y > m.y - m.height() && p.y < m.y) {
+                    hitMob = m;
+                    break;
+                }
+            }
+
+            boolean hitPlayer = p.ownerDelay <= 0
+                    && Math.abs(p.x - playerX) < 0.55
+                    && Math.abs(p.y - (playerY - 0.9)) < 1.0;
+
+            int bx = (int) Math.floor(p.x);
+            int by = (int) Math.floor(p.y);
+            boolean hitBlock = isSolid(bx, by);
+
+            if (hitMob != null || hitPlayer || hitBlock) {
+                if (!dead) teleportPlayerByPearl(p);
+                enderPearls.remove(i);
+                continue;
+            }
+
+            if (p.life <= 0
+                    || bx < 0 || bx >= mapWidth || by < 0 || by >= mapHeigh) {
+                enderPearls.remove(i);
+            }
+        }
+    }
+
+    //末影珍珠撞到东西后，把玩家送到附近最接近的落点，并像原版一样扣 5 点血
+    private void teleportPlayerByPearl(EnderPearl p) {
+        int cx = (int) Math.floor(p.x);
+        int cy = (int) Math.floor(p.y);
+        boolean found = false;
+
+        for (int radius = 0; radius <= 6 && !found; radius++) {
+            for (int dy = -radius; dy <= radius && !found; dy++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != radius) continue;
+
+                    int tx = cx + dx;
+                    int ty = cy + dy;
+
+                    if (!isPlayerTeleportSpot(tx, ty)) continue;
+
+                    teleportPlayerToSpot(tx, ty);
+                    found = true;
+                    break;
+                }
+            }
+        }
+
+        //飞在空中打中生物时，下面是空的，就落在珍珠刚才的位置
+        if (!found && isPlayerTeleportFree(cx, cy)) {
+            teleportPlayerToPoint(p.x, p.y);
+        }
+    }
+
+    private boolean isPlayerTeleportSpot(int tx, int ty) {
+        if (tx < 0 || ty < 2 || tx >= mapWidth || ty >= mapHeigh) return false;
+        if (!isSolid(tx, ty)) return false;
+        return !isSolid(tx, ty - 1) && !isSolid(tx, ty - 2);
+    }
+
+    private boolean isPlayerTeleportFree(int tx, int ty) {
+        if (tx < 0 || ty < 2 || tx >= mapWidth || ty >= mapHeigh) return false;
+        return !isSolid(tx, ty) && !isSolid(tx, ty - 1) && !isSolid(tx, ty - 2);
+    }
+
+    private void teleportPlayerToSpot(int tx, int ty) {
+        teleportPlayerToPoint(tx + 0.5, ty);
+    }
+
+    private void teleportPlayerToPoint(double x, double y) {
+        spawnTeleportParticles(playerX, playerY);
+
+        playerX = x;
+        playerY = y;
+        velocityY = 0;
+        playerKnockX = 0;
+        isJumping = false;
+        fallPeakY = y;
+
+        spawnTeleportParticles(playerX, playerY);
+
+        //末影珍珠传送的 5 点摔落伤害
+        hurt(5);
+    }
+
+    //骷髅瞄准目标头部：算出胳膊角度和箭的方向
+    private void updateSkeletonAim(Mob m, double targetX, double targetY) {
         double shoulderX = m.x;
         double shoulderY = m.y - m.height() * 0.75;
-        double targetX = playerX;
-        double targetY = playerY - 1.7;
 
         double dx = targetX - shoulderX;
         double dy = targetY - shoulderY;
@@ -7814,8 +9711,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //掉血，掉到 0 就进入死亡状态
+    //掉血入口：所有伤害都先过无敌时间
     private void hurt(int amount) {
-        if (dead) return;
+        int effective = hurtAfterInvulnerability(amount);
+        if (effective > 0) hurtHp(effective);
+    }
+
+    //真正扣血和死亡判断，护甲路径和直接伤害路径都走这里
+    private void hurtHp(int amount) {
+        if (dead || amount <= 0) return;
 
         int before = hp;
         hp -= amount;
@@ -7861,6 +9765,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         crossbowKick = 0;
         eating = false;
         eatTime = 0;
+        drinkingPotion = false;
 
         inventoryOpen = false;
         tableOpen = false;
@@ -7955,14 +9860,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         air = MAX_AIR;
         airAccum = 0;
         hungerAccum = 0;
+        hungerEffectTime = 0;
+        hungerEffectAmplifier = 0;
+        fireResistanceTime = 0;
+        soulSandSlow = false;
+        netherPortalTime = 0;
+        netherPortalParticleTimer = 0;
         starveTimer = 0;
         regenTimer = 0;
         burnSeconds = 0;
         burnAccum = 0;
         lavaAccum = 0;
+        magmaAccum = 0;
+        fireBlockAccum = 0;
         foodFlash = 0;
         hurtFlash = 0;
         playerHurtTint = 0;
+        hurtCooldown = 0;
+        lastHurtRaw = 0;
 
         playerKnockX = 0;
         currentLayer = 0;
@@ -7972,6 +9887,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         hotbarNameHold = 0;
         hotbarNameFade = 0;
         eating = false;
+
+        //钉在玩家身上的箭跟着这一条命一起清掉，重生后不能带过来
+        for (int i = arrows.size() - 1; i >= 0; i--) {
+            if (arrows.get(i).stuckPlayer) arrows.remove(i);
+        }
 
         setSpawnOnGround();
     }
@@ -7998,6 +9918,38 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             m.tpTimer = 0;
         }
+    }
+
+    //两个生物之间有没有被方块挡住
+    private boolean hasLineOfSightToMob(Mob m, Mob target) {
+        if (target == null || target.health <= 0 || target.dying) return false;
+
+        double x0 = m.x;
+        double y0;
+        if (m.type == Mob.SPIDER || m.type == Mob.SHULKER) {
+            y0 = m.y - 0.5;
+        } else {
+            y0 = m.y - Math.max(0.35, m.height() - 0.2);
+        }
+
+        double x1 = target.x;
+        double y1;
+        if (target.type == Mob.SPIDER || target.type == Mob.SHULKER) {
+            y1 = target.y - 0.5;
+        } else {
+            y1 = target.y - Math.max(0.35, target.height() - 0.2);
+        }
+
+        int steps = 24;
+        for (int i = 1; i < steps; i++) {
+            double t = i / (double) steps;
+            int bx = (int) Math.floor(x0 + (x1 - x0) * t);
+            int by = (int) Math.floor(y0 + (y1 - y0) * t);
+
+            if (isSolid(bx, by)) return false;
+        }
+
+        return true;
     }
 
     //生物和玩家之间有没有被方块挡住：从怪物的头到玩家的头连线
@@ -8065,7 +10017,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void hurtByArrow(Arrow a) {
         if (dead) return;
 
-        hurtWithArmor(a.damage);
+        //无敌时间内被忽略的箭不要再推玩家
+        if (!hurtWithArmor(a.damage)) return;
 
         double dir = a.vx >= 0 ? 1 : -1;
         playerKnockX = dir * 0.05;
@@ -8124,7 +10077,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         //没挡住就由护甲减伤，同时磨护甲耐久
-        hurtWithArmor(amount);
+        if (!hurtWithArmor(amount)) return;
 
         double dir = (playerX >= sourceX) ? 1 : -1;
         playerKnockX = dir * knock;
@@ -8145,46 +10098,82 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //现在是晚上吗（蜘蛛夜里会变敌对）
     public boolean isNight() {
+        if (gameMap != null && gameMap.isNether()) return false;
         return nightFactor() > 0.5;
     }
 
     //===== 天气 =====
     private boolean isRaining() {
+        if (gameMap != null && gameMap.isNether()) return false;
         return weather == WEATHER_RAIN || weather == WEATHER_THUNDER;
     }
 
-    private double initialWeatherDuration() {
-        return 30 + random.nextDouble() * 60;
+    //26.3 的天气计时（秒）：雨开 10~20 分钟、雨停 10 分钟~2.5 小时
+    private double rainOnDuration() {
+        return 600 + random.nextDouble() * 600;
     }
 
-    private double weatherDuration(int type) {
-        if (type == WEATHER_RAIN) return 90 + random.nextDouble() * 150;
-        if (type == WEATHER_THUNDER) return 45 + random.nextDouble() * 75;
-        return 120 + random.nextDouble() * 240;
+    private double rainOffDuration() {
+        return 600 + random.nextDouble() * 8400;
     }
 
-    private void beginWeather(int type, double duration) {
-        weather = type;
-        weatherTimer = duration;
-        if (type == WEATHER_THUNDER) {
+    //雷旗：开 3~13 分钟、关 10 分钟~2.5 小时
+    private double thunderOnDuration() {
+        return 180 + random.nextDouble() * 600;
+    }
+
+    private double thunderOffDuration() {
+        return 600 + random.nextDouble() * 8400;
+    }
+
+    private void syncWeatherState() {
+        weather = !rainActive ? WEATHER_CLEAR
+                : (thunderActive ? WEATHER_THUNDER : WEATHER_RAIN);
+    }
+
+    //新世界或旧存档第一次进来时把两个天气开关接上
+    private void initWeatherState() {
+        //下界没有天气，固定晴天
+        if (gameMap != null && gameMap.isNether()) {
+            rainActive = false;
+            thunderActive = false;
+            weather = WEATHER_CLEAR;
+            weatherIntensity = 0;
+            return;
+        }
+
+        //旧存档只有 weather/weatherTimer，没有雨旗雷旗，按旧状态迁一下
+        if (!rainActive && !thunderActive && thunderTimer <= 0 && weatherTimer > 0
+                && (weather == WEATHER_RAIN || weather == WEATHER_THUNDER)) {
+            rainActive = true;
+            if (weather == WEATHER_THUNDER) {
+                thunderActive = true;
+                thunderTimer = weatherTimer;
+                weatherTimer = rainOnDuration();
+            } else {
+                thunderActive = false;
+                thunderTimer = thunderOffDuration();
+            }
+        } else if (!rainActive && !thunderActive && weatherTimer <= 0 && thunderTimer <= 0) {
+            //新世界从晴天开始，雨旗和雷旗的计时各自重新起算
+            rainActive = false;
+            thunderActive = false;
+            weatherTimer = rainOffDuration();
+            thunderTimer = thunderOffDuration();
+            weatherIntensity = 0;
+        }
+
+        if (thunderTimer <= 0) thunderTimer = thunderOffDuration();
+
+        syncWeatherState();
+
+        //旧存档里的天气强度如果还没起来，补到对应档位
+        if (weather == WEATHER_THUNDER && weatherIntensity <= 0) weatherIntensity = 2;
+        else if (weather == WEATHER_RAIN && weatherIntensity <= 0) weatherIntensity = 1;
+
+        if (weather == WEATHER_THUNDER && lightningTimer <= 0) {
             lightningTimer = 2 + random.nextDouble() * 4;
-        } else {
-            lightningTimer = 0;
         }
-    }
-
-    private void changeWeather() {
-        int next;
-
-        if (weather == WEATHER_CLEAR) {
-            next = random.nextDouble() < 0.75 ? WEATHER_RAIN : WEATHER_THUNDER;
-        } else if (weather == WEATHER_RAIN) {
-            next = random.nextDouble() < 0.55 ? WEATHER_CLEAR : WEATHER_THUNDER;
-        } else {
-            next = random.nextDouble() < 0.5 ? WEATHER_RAIN : WEATHER_CLEAR;
-        }
-
-        beginWeather(next, weatherDuration(next));
     }
 
     //夜晚和天气各自算一档天光，取更暗的那一方，不叠加；天气档跟着过渡值走
@@ -8197,10 +10186,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private void updateWeather(double deltaTime) {
         double seconds = deltaTime * 0.016;
 
+        //雨旗到点翻转；雷旗自己独立计时，雨停的时候雷旗也照样在走
         weatherTimer -= seconds;
         if (weatherTimer <= 0) {
-            changeWeather();
+            rainActive = !rainActive;
+            weatherTimer = rainActive ? rainOnDuration() : rainOffDuration();
         }
+
+        thunderTimer -= seconds;
+        if (thunderTimer <= 0) {
+            thunderActive = !thunderActive;
+            thunderTimer = thunderActive ? thunderOnDuration() : thunderOffDuration();
+        }
+
+        syncWeatherState();
 
         //雨量、天光和天空颜色都跟着这个强度慢慢变，不会一下子天黑
         double target = weather == WEATHER_THUNDER ? 2
@@ -8214,11 +10213,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         if (weather == WEATHER_THUNDER) {
+            if (lightningTimer <= 0) lightningTimer = 2 + random.nextDouble() * 4;
             lightningTimer -= seconds;
             if (lightningTimer <= 0) {
                 strikeLightning();
                 lightningTimer = 4 + random.nextDouble() * 8;
             }
+        } else {
+            lightningTimer = 0;
         }
 
         if (lightningFlash > 0) {
@@ -8440,7 +10442,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (top <= 0 || top >= mapHeigh) continue;
             if (gameMap.getBlock(x, top - 1, layer) != GameMap.AIR) continue;
 
-            gameMap.setBlock(x, top - 1, layer, GameMap.FIRE);
+            gameMap.setBlock(x, top - 1, layer,
+                    GameMap.fireForSupport(gameMap.getBlock(x, top, layer)));
 
             lightningX = x + 0.5;
             lightningY = top;
@@ -8539,25 +10542,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         for (int[] washed : gameMap.takeWashedItems()) {
             int type = washed[2];
 
-            if (type == GameMap.WHEAT) {
-                //麦子按阶段给东西，第四个元素记着阶段
+            if (BlockRenderer.isCrop(type)) {
+                //作物按种类和阶段给东西，第四个元素记着阶段
                 int stage = washed.length > 3 ? washed[3] : 0;
-
-                if (stage >= 7) {
-                    spawnDroppedItem(GameMap.WHEAT_ITEM, 1, washed[0], washed[1]);
-                    spawnDroppedItem(GameMap.WHEAT_SEEDS, 1 + random.nextInt(3), washed[0], washed[1]);
-                } else {
-                    spawnDroppedItem(GameMap.WHEAT_SEEDS, 1, washed[0], washed[1]);
-                }
+                dropCropLootByStage(type, stage, washed[0], washed[1]);
                 continue;
             }
 
             spawnDroppedItem(type, 1, washed[0], washed[1]);
         }
 
-        //岩浆比水慢得多，三倍间隔
+        //岩浆比水慢得多；下界岩浆流动更快，用一半间隔
+        int lavaInterval = gameMap.isNether() ? 15 : 30;
         lavaTick++;
-        if (lavaTick >= 30) {
+        if (lavaTick >= lavaInterval) {
             lavaTick = 0;
             gameMap.tickLava((int) playerX, (int) playerY, WATER_RADIUS);
         }
@@ -8605,6 +10603,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 trySpawnAnimals();
             }
 
+            //刷怪笼按原版节奏每游戏刻走一次倒计时
+            tickSpawners();
+
             //枯掉的树叶按挖掘规则处理掉落
             for (int[] leaf : gameMap.takeDecayedLeaves()) {
                 dropLeavesLoot(leaf[2], leaf[0], leaf[1]);
@@ -8639,26 +10640,27 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //快捷栏切换时显示的物品名字，计时和渐隐都按秒走
         updateHotbarName(deltaTime);
 
+        //受击后的无敌时间
+        updateHurtCooldown(deltaTime);
+
         //箱子开关盖子的动画
         updateChestAnimations(deltaTime);
 
-        //每 45 秒自动存一次
-        autosaveTimer += deltaTime * 0.016;
-        if (autosaveTimer >= AUTOSAVE_SECONDS) {
-            autosaveTimer = 0;
-            saveQuietly();
-        }
+        if (gameMap.isNether()) {
+            //下界没有昼夜和天气，只有岩浆、萤石这些光源
+            gameMap.setSkyLight(0);
+        } else {
+            //昼夜推进：一整天 DAY_LENGTH 秒
+            worldTime += deltaTime * 0.016 / DAY_LENGTH;
+            while (worldTime >= 1.0) {
+                worldTime -= 1.0;
+                gameDay++;
+            }
 
-        //昼夜推进：一整天 DAY_LENGTH 秒
-        worldTime += deltaTime * 0.016 / DAY_LENGTH;
-        while (worldTime >= 1.0) {
-            worldTime -= 1.0;
-            gameDay++;
+            //天气推进；夜里、雨天、雷雨天天空光依次变弱
+            updateWeather(deltaTime);
+            gameMap.setSkyLight(weatherSkyLight());
         }
-
-        //天气推进；夜里、雨天、雷雨天天空光依次变弱
-        updateWeather(deltaTime);
-        gameMap.setSkyLight(weatherSkyLight());
 
         if (!dead) {
             updateShieldState();
@@ -8669,7 +10671,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             playerMove(deltaTime);
+            updateNetherPortal(deltaTime);
             updateHunger(deltaTime);
+            updateStatusEffects(deltaTime);
 
             //岩浆烫伤和着火
             updateLavaDamage(deltaTime);
@@ -8724,6 +10728,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //粒子飞一会儿就没了
         updateParticles(deltaTime);
+        updateAmbientBlockParticles(deltaTime);
 
         if (!dead) {
             //嘴里嚼东西的动画
@@ -8735,6 +10740,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //箭往前飞，撞到东西就停下
         updateArrows(deltaTime);
+
+        //末影珍珠按抛物线飞，碰到东西就传送玩家
+        updateEnderPearls(deltaTime);
 
         //沙子往下掉，落到底就变回方块
         updateFallingSand(deltaTime);
@@ -8827,7 +10835,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             //300 毫秒内连按两下 A 才起跑
             long now = System.currentTimeMillis();
-            if (now - lastATap <= DOUBLE_TAP_MS) {
+            if (now - lastATap <= DOUBLE_TAP_MS && hg > 6) {
                 sprinting = true;
             }
             lastATap = now;
@@ -8836,7 +10844,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             right = true;
 
             long now = System.currentTimeMillis();
-            if (now - lastDTap <= DOUBLE_TAP_MS) {
+            if (now - lastDTap <= DOUBLE_TAP_MS && hg > 6) {
                 sprinting = true;
             }
             lastDTap = now;
@@ -8852,6 +10860,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (!isInWater() && !standingIn(GameMap.LAVA) && !isJumping) {
                 velocityY = JUMP_POWER;
                 isJumping = true;
+
+                //普通跳 0.05，冲刺跳 0.2
+                addExhaustion(sprinting ? 0.2 : 0.05);
             }
         }
 
@@ -9014,6 +11025,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (isValidGrid(targetX, targetY) && isWithinReach(targetX, targetY)) {
                 int targetBlock = gameMap.getBlock(targetX, targetY, currentLayer);
 
+                //活板门右键开关，空手拿着别的东西也能点
+                if (GameMap.isTrapdoorBlock(targetBlock)) {
+                    gameMap.toggleTrapdoor(targetX, targetY, currentLayer);
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
                 if (targetBlock == GameMap.CRAFTING_TABLE) {
                     tableOpen = true;
                     craftSize = 3;
@@ -9050,6 +11069,27 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
+            //打火石右键苦力怕：直接把它点成引信状态，不是只给身上挂火
+            if (active.type == GameMap.FLINT_AND_STEEL) {
+                double creeperX = cameraX + mouseX / (double) blockSize;
+                double creeperY = cameraY + mouseY / (double) blockSize;
+                Mob clickedMob = mobAt(creeperX, creeperY);
+
+                if (clickedMob != null && clickedMob.type == Mob.CREEPER) {
+                    if (isMobWithinReach(clickedMob)
+                            && hasLineOfSightTo(creeperX, creeperY)) {
+                        primeCreeper(clickedMob, active);
+                    }
+                    return;
+                }
+            }
+
+            //末影珍珠：按下就扔一颗，不进入按住循环
+            if (active.type == GameMap.ENDER_PEARL) {
+                throwEnderPearl(hand);
+                return;
+            }
+
             //盾牌：右键举起来，松手放下
             if (active.type == GameMap.SHIELD) {
                 shieldRightHeld = true;
@@ -9059,7 +11099,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             //拿着弓：按住右键开始蓄力，松手放箭
             if (active.type == GameMap.BOW) {
-                if (countArrows() > 0 && !bowAiming) {
+                if (hasBowArrow() && !bowAiming) {
                     bowAiming = true;
                     bowTimer = 0;
                     bowPull = 0;
@@ -9085,10 +11125,24 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
+            //抗火药水：按住右键喝，和吃东西一样读条，但不出食物碎屑
+            if (active.type == GameMap.POTION_FIRE_RESISTANCE) {
+                if (!eating) {
+                    eating = true;
+                    drinkingPotion = true;
+                    eatTime = 0;
+                    eatParticleTick = 0;
+                    eatFoodType = active.type;
+                }
+                isRightMouseDown = true;
+                return;
+            }
+
             //手里是能吃的：按住右键开始吃，松开就取消
             if (isFood(active.type)) {
                 if (hg < maxHg && !eating) {
                     eating = true;
+                    drinkingPotion = false;
                     eatTime = 0;
                     eatParticleTick = 0;
                     eatFoodType = active.type;
@@ -9115,6 +11169,21 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
+            //拿金锭右键猪灵：把金锭交给它，开始交易
+            if (active.type == GameMap.GOLD_INGOT) {
+                if (feedTarget != null && feedTarget.type == Mob.PIGLIN
+                        && isMobWithinReach(feedTarget)
+                        && hasLineOfSightTo(feedWorldX, feedWorldY)
+                        && feedTarget.barterTime <= 0) {
+                    startPiglinBarter(feedTarget, playerX);
+                    active.count--;
+                    if (active.count <= 0) setHandItem(hand, null);
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+            }
+
             //拿骨粉对着树苗、土或者草方块点，都能催
             ItemStack meal = active;
             int mealX = getGridX(mouseX);
@@ -9126,7 +11195,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     && isValidGrid(mealX, mealY) && isWithinReach(mealX, mealY)) {
 
                 mealUsed = gameMap.boneMealSapling(mealX, mealY, currentLayer, random)
-                        || gameMap.boneMealWheat(mealX, mealY, currentLayer, random)
+                        || gameMap.boneMealCrop(mealX, mealY, currentLayer, random)
                         || gameMap.boneMealGround(mealX, mealY, currentLayer, random);
 
                 //点在土上方一格也认，鼠标压着草叶的时候很常见

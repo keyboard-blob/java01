@@ -111,7 +111,8 @@ public class SaveManager {
     }
 
     //progress 是写盘进度回调，按大致估算的存档大小算
-    public static boolean write(GameSave data, BiConsumer<Integer, String> progress) {
+    //同一个存档可能被自动保存和退出保存同时排队，写盘这里串行化
+    public static synchronized boolean write(GameSave data, BiConsumer<Integer, String> progress) {
         if (data == null || data.name == null) return false;
 
         File dir = worldDir(data.name);

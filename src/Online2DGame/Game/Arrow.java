@@ -17,6 +17,9 @@ public class Arrow implements java.io.Serializable {
     //命中造成多少伤害
     public int damage;
 
+    //光灵箭：命中后给目标发光效果
+    public boolean spectral = false;
+
     //是谁射的，null 表示玩家
     public Mob owner;
 

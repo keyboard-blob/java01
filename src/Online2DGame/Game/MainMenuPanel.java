@@ -27,6 +27,12 @@ public class MainMenuPanel extends MenuPanel {
         box.add(single);
         box.add(Box.createVerticalStrut(12));
 
+        //临时的下界地形预览入口，后面接传送门后可以删掉
+        JButton netherPreview = button("下界预览（临时）");
+        netherPreview.addActionListener(e -> GameApp.startNetherPreview());
+        box.add(netherPreview);
+        box.add(Box.createVerticalStrut(12));
+
         JButton settings = button("设置");
         settings.addActionListener(e -> GameApp.showSettings());
         box.add(settings);

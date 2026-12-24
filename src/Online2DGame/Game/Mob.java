@@ -21,6 +21,7 @@ public class Mob implements java.io.Serializable {
     public static final int SHULKER = 13;
     public static final int WITHER = 14;
     public static final int ENDER_DRAGON = 15;
+    public static final int ZOMBIFIED_PIGLIN = 16;
 
     public int type;
 
@@ -51,6 +52,22 @@ public class Mob implements java.io.Serializable {
 
     //手里拿的武器或工具，0 表示空手
     public int heldType = 0;
+
+    //猪灵正在端详金锭的时间（秒），大于 0 时会站着不动、另一只手拿着金锭
+    public double barterTime = 0;
+
+    //光灵箭带来的发光描边，剩余秒数
+    public double glowingTime = 0;
+
+    //身上穿的护甲，0 表示这个部位空着
+    public int armorHead = 0;
+    public int armorChest = 0;
+    public int armorLegs = 0;
+    public int armorFeet = 0;
+
+    //头盔当前耐久，以及白天露天时累计的消耗进度
+    public int armorHeadDurability = 0;
+    public double armorHeadSunWear = 0;
 
     //拉弓瞄准：正在拉、拉弓计时、两发之间的冷却
     public boolean aiming = false;
@@ -84,8 +101,14 @@ public class Mob implements java.io.Serializable {
     //着火时累计多久掉一次血
     public double burnTick = 0;
 
+    //站在火方块里时，单独累计的持续伤害
+    public double fireTick = 0;
+
     //岩浆里多久掉一次血
     public double lavaTick = 0;
+
+    //站在岩浆块上多久掉一次血
+    public double magmaTick = 0;
 
     //末影人碰到水多久掉一次血
     public double waterTick = 0;
@@ -120,6 +143,12 @@ public class Mob implements java.io.Serializable {
     //想往哪边走：-1 左、0 停、1 右
     public int walkDir = 0;
 
+    //没在追人时的随机游荡方向；追人时 walkDir 会被目标方向覆盖
+    public int wanderDir = 0;
+
+    //这一帧是不是在追玩家，用来判断游荡时不能随便跳崖
+    public boolean chasing = false;
+
     //会飞的怪往哪飘：-1 上、0 停、1 下，跟走路一样走走停停
     public int flyDir = 0;
 
@@ -146,6 +175,9 @@ public class Mob implements java.io.Serializable {
             heldType = GameMap.stone_sword;                // 凋零骷髅：石剑
         } else if (type == PIGLIN) {
             heldType = GameMap.gold_sword;                 // 猪灵：金剑（弩暂时封存）
+        } else if (type == ZOMBIFIED_PIGLIN) {
+            //原版 95% 金剑、5% 金矛，金矛还没做，先都发金剑
+            heldType = GameMap.gold_sword;
         } else if (type == ZOMBIE) {
             //26.3 普通难度：1% 刷出手持物；6 格里铁剑、铁矛、其余铁锹。
             //铁矛还没做，空出来的那格先给铁锹。
@@ -154,6 +186,36 @@ public class Mob implements java.io.Serializable {
                 heldType = pick == 0 ? GameMap.iron_sword : GameMap.iron_shovel;
             }
         }
+
+        //僵尸、骷髅：15% 概率带甲；带头盔，胸甲/护腿/靴子各 75% 概率
+        if (type == ZOMBIE || type == SKELETON) {
+            if (Math.random() < 0.15) {
+                int mat = spawnArmorMaterial();
+                armorHead = GameMap.armorPiece(mat, 0);
+                if (Math.random() < 0.75) armorChest = GameMap.armorPiece(mat, 1);
+                if (Math.random() < 0.75) armorLegs = GameMap.armorPiece(mat, 2);
+                if (Math.random() < 0.75) armorFeet = GameMap.armorPiece(mat, 3);
+            }
+        } else if (type == PIGLIN) {
+            //猪灵每个部位独立 10% 概率穿金甲
+            if (Math.random() < 0.10) armorHead = GameMap.gold_helmet;
+            if (Math.random() < 0.10) armorChest = GameMap.gold_chestplate;
+            if (Math.random() < 0.10) armorLegs = GameMap.gold_leggings;
+            if (Math.random() < 0.10) armorFeet = GameMap.gold_boots;
+        }
+
+        //新刷出来的头盔是满耐久，之后露天晒太阳会慢慢磨掉
+        if (armorHead != 0) armorHeadDurability = GameMap.itemDurability(armorHead);
+    }
+
+    //原版盔甲材质：先随机皮革/铜/金，再三次各 10.87% 概率升一级
+    private static int spawnArmorMaterial() {
+        int tier = (int) (Math.random() * 3);
+        for (int i = 0; i < 3; i++) {
+            if (Math.random() < 0.1087) tier++;
+        }
+        int[] material = {4, 0, 2, 5, 1, 3};    //皮革、铜、金、锁链、铁、钻石
+        return material[Math.min(tier, material.length - 1)];
     }
 
     //会飞的怪：不受重力，就在 hoverY 附近上下浮动
@@ -176,19 +238,29 @@ public class Mob implements java.io.Serializable {
     public boolean groundHostile() {
         return type == ZOMBIE || type == SKELETON || type == CREEPER
                 || type == SPIDER || type == PIGLIN || type == ENDERMAN
-                || type == WITHER_SKELETON;
+                || type == WITHER_SKELETON || type == ZOMBIFIED_PIGLIN;
     }
 
     //苦力怕的引信，累计到这个秒数就炸
     public static final double CREEPER_FUSE = 1.5;
     public double fuseTime = 0;
 
+    //被打火石直接点着的苦力怕，引信不会因为玩家跑远而后退
+    public boolean primed = false;
+
     //是炸死的还是被打死的，炸死的不掉东西
     public boolean exploded = false;
 
     //亡灵生物：白天露天会被太阳烧
     public boolean undead() {
-        return type == ZOMBIE || type == SKELETON || type == WITHER_SKELETON;
+        return type == ZOMBIE || type == SKELETON || type == WITHER_SKELETON
+                || type == ZOMBIFIED_PIGLIN;
+    }
+
+    //原版里不怕火和岩浆的生物：烈焰人、恶魂、凋灵骷髅、僵尸猪灵、凋灵
+    public boolean fireImmune() {
+        return type == ZOMBIFIED_PIGLIN || type == BLAZE || type == GHAST
+                || type == WITHER_SKELETON || type == WITHER;
     }
 
     //晒太阳掉血的计时
@@ -210,17 +282,21 @@ public class Mob implements java.io.Serializable {
 
     //会是拳头打的近战怪（骷髅是远程）
     public boolean melee() {
-        return type == ZOMBIE || type == PIGLIN
+        return type == ZOMBIE || type == PIGLIN || type == ZOMBIFIED_PIGLIN
                 || type == WITHER_SKELETON || type == ENDERMAN || type == SPIDER;
     }
 
     //中立生物：不惹它就不动手
     public boolean neutral() {
-        return type == PIGLIN || type == ENDERMAN || type == SPIDER;
+        return type == PIGLIN || type == ZOMBIFIED_PIGLIN || type == ENDERMAN || type == SPIDER;
     }
 
     //已经被激怒，会无视金盔甲直接追杀
     public boolean angry = false;
+
+    //被别的生物打中后，暂时把仇恨转到打自己的那个生物身上
+    public transient Mob revengeTarget = null;
+    public double revengeTime = 0;
 
     //身上还烧着，会主动往水里跑
     public boolean burning() {
@@ -249,6 +325,7 @@ public class Mob implements java.io.Serializable {
             case CREEPER: return 20;
             case SPIDER: return 16;
             case PIGLIN: return 16;
+            case ZOMBIFIED_PIGLIN: return 20;
             case ENDERMAN: return 40;
             case WITHER_SKELETON: return 20;
             case BLAZE: return 20;
@@ -272,6 +349,7 @@ public class Mob implements java.io.Serializable {
             case SKELETON: w = 0.6; break;
             case CREEPER: w = 0.6; break;
             case PIGLIN: w = 0.6; break;
+            case ZOMBIFIED_PIGLIN: w = 0.6; break;
             case ENDERMAN: w = 0.6; break;
             case WITHER_SKELETON: w = 0.7; break;
             //蜘蛛是横着爬的，比别的宽
@@ -299,6 +377,7 @@ public class Mob implements java.io.Serializable {
             case SKELETON: h = 1.99; break;
             case CREEPER: h = 1.7; break;
             case PIGLIN: h = 1.95; break;
+            case ZOMBIFIED_PIGLIN: h = 1.95; break;
             //末影人又高又瘦，将近三格
             case ENDERMAN: h = 2.9; break;
             case WITHER_SKELETON: h = 2.4; break;
@@ -317,7 +396,7 @@ public class Mob implements java.io.Serializable {
 
     //走多快
     public double speed() {
-        if (type == ZOMBIE || type == SKELETON) return 0.032;
+        if (type == ZOMBIE || type == SKELETON || type == ZOMBIFIED_PIGLIN) return 0.032;
         if (type == CREEPER) return 0.03;
         if (type == SPIDER) return 0.0225;
         if (type == PIGLIN) return 0.035;

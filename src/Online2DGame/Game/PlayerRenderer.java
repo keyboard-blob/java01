@@ -35,9 +35,9 @@ public final class PlayerRenderer {
     private static final Color SHIELD_WOOD = new Color(90, 69, 35);
     private static final Color SHIELD_HANDLE = new Color(62, 46, 28);
 
-    //护甲层贴图：0 铜、1 铁、2 金、3 钻石；humanoid 是头盔/胸甲/靴子，leggings 是护腿
-    private static BufferedImage[] armorHumanoid = new BufferedImage[4];
-    private static BufferedImage[] armorLeggings = new BufferedImage[4];
+    //护甲层贴图：0 铜、1 铁、2 金、3 钻石、4 皮革、5 锁链；humanoid 是头盔/胸甲/靴子，leggings 是护腿
+    private static BufferedImage[] armorHumanoid = new BufferedImage[6];
+    private static BufferedImage[] armorLeggings = new BufferedImage[6];
 
     //当前画的那把弩是不是上过膛（存着箭）
     private static boolean crossbowLoaded = false;
@@ -55,9 +55,9 @@ public final class PlayerRenderer {
 
         shieldFace = readResource("res/player/shield_face.png");
 
-        String[] names = {"copper", "iron", "gold", "diamond"};
+        String[] names = {"copper", "iron", "gold", "diamond", "leather", "chainmail"};
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < names.length; i++) {
             armorHumanoid[i] = readResource("res/player/armor_humanoid_" + names[i] + ".png");
             armorLeggings[i] = readResource("res/player/armor_leggings_" + names[i] + ".png");
         }
@@ -156,6 +156,11 @@ public final class PlayerRenderer {
             drawPart(g, body, bodyLeft, top + headH, bodyW, bodyH, facingLeft);
             drawArmorPart(g, armorPart(armorChest, false, 1), bodyLeft, top + headH, bodyW, bodyH, facingLeft, armorPad);
 
+            //头先画，手臂最后压在头上
+            drawPart(g, head, bodyLeft + (bodyW - headSize) / 2, top, headSize, headH, facingLeft);
+            drawArmorPart(g, armorPart(armorHead, false, 0),
+                    bodyLeft + (bodyW - headSize) / 2, top, headSize, headH, facingLeft, armorPad);
+
             //画面左边那只就是角色的右手，挥的时候它先动
             drawPartRotated(g, arm, left, top + headH, limbW, limbH(unit),
                     armPose, left + limbW / 2, top + headH, false);
@@ -165,10 +170,6 @@ public final class PlayerRenderer {
             drawPart(g, arm, bodyLeft + bodyW, top + headH, limbW, limbH(unit), true);
             drawArmorPart(g, armorPart(armorChest, false, 2), bodyLeft + bodyW, top + headH,
                     limbW, limbH(unit), true, armorPad);
-
-            drawPart(g, head, bodyLeft + (bodyW - headSize) / 2, top, headSize, headH, facingLeft);
-            drawArmorPart(g, armorPart(armorHead, false, 0),
-                    bodyLeft + (bodyW - headSize) / 2, top, headSize, headH, facingLeft, armorPad);
 
             //左手（副手）那格拿的东西
             int offSize = (int) Math.round(heldUnits(drawOff) * unit);
@@ -299,6 +300,31 @@ public final class PlayerRenderer {
         drawArmorPart(upper, armorPart(armorChest, true, 1),
                 bodyLeft + (bodyW - limbW) / 2, shoulderY, limbW, bodyH, facingLeft, armorPad);
 
+        //头跟着身子挪位置，但始终保持竖直，不跟着歪
+        int headX = bodyLeft + (bodyW - headSize) / 2;
+        int headY = top;
+
+        if (sneaking) {
+            double lean = Math.toRadians(facingLeft ? -18 : 18);
+
+            //把头的中心绕胯转一下，转到倾斜后的位置
+            double hx = headX + headSize / 2.0 - centerX;
+            double hy = headY + headH / 2.0 - legTop;
+
+            int nx = (int) Math.round(hx * Math.cos(lean) - hy * Math.sin(lean) + centerX);
+            int ny = (int) Math.round(hx * Math.sin(lean) + hy * Math.cos(lean) + legTop);
+
+            headX = nx - headSize / 2;
+            headY = ny - headH / 2;
+
+            //往前探的幅度收一点，缩回一个头的半径
+            headX += (facingLeft ? -1 : 1) * (crouch / 2 - headSize / 4);
+        }
+
+        drawPart(g, head, headX, headY, headSize, headH, facingLeft);
+        drawArmorPart(g, armorPart(armorHead, true, 0), headX, headY, headSize, headH,
+                facingLeft, armorPad);
+
         //朝右走：主手东西先画，让近侧的右手压住把柄；朝左时副手在近侧
         if (!facingLeft) {
             if (aiming) {
@@ -328,31 +354,6 @@ public final class PlayerRenderer {
         }
 
         if (upper2 != null) upper2.dispose();
-
-        //头跟着身子挪位置，但始终保持竖直，不跟着歪
-        int headX = bodyLeft + (bodyW - headSize) / 2;
-        int headY = top;
-
-        if (sneaking) {
-            double lean = Math.toRadians(facingLeft ? -18 : 18);
-
-            //把头的中心绕胯转一下，转到倾斜后的位置
-            double hx = headX + headSize / 2.0 - centerX;
-            double hy = headY + headH / 2.0 - legTop;
-
-            int nx = (int) Math.round(hx * Math.cos(lean) - hy * Math.sin(lean) + centerX);
-            int ny = (int) Math.round(hx * Math.sin(lean) + hy * Math.cos(lean) + legTop);
-
-            headX = nx - headSize / 2;
-            headY = ny - headH / 2;
-
-            //往前探的幅度收一点，缩回一个头的半径
-            headX += (facingLeft ? -1 : 1) * (crouch / 2 - headSize / 4);
-        }
-
-        drawPart(g, head, headX, headY, headSize, headH, facingLeft);
-        drawArmorPart(g, armorPart(armorHead, true, 0), headX, headY, headSize, headH,
-                facingLeft, armorPad);
 
         //近侧那条腿也不倾
         drawPartRotated(g, leg, limbX, legTop, limbW, crouchLegH, legSwing, centerX, legTop, facingLeft);
@@ -617,13 +618,13 @@ public final class PlayerRenderer {
                 degrees, pivotX, pivotY, flip);
     }
 
-    //护甲层：根据护甲类型取对应材料贴图，再切出身体部位
-    private static BufferedImage armorPart(int type, boolean side, int part) {
+    //护甲层：根据护甲类型取对应材料贴图，再切出身体部位；怪物渲染也会来借
+    static BufferedImage armorPart(int type, boolean side, int part) {
         if (!GameMap.isArmor(type)) return null;
 
         int mat = GameMap.armorMaterialOf(type);
         int slot = GameMap.armorSlotOf(type);
-        if (mat < 0 || mat >= 4 || slot < 0) return null;
+        if (mat < 0 || mat >= armorHumanoid.length || slot < 0) return null;
 
         BufferedImage img = (slot == 2) ? armorLeggings[mat] : armorHumanoid[mat];
         if (img == null) return null;

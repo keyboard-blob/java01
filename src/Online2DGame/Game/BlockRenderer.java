@@ -95,9 +95,11 @@ public final class BlockRenderer {
 
     //叶子有镂空、水是半透明的，后面那层得一起画
     //这些是一碰就碎的小植物
-    //小麦也算小植物：不挡光、能透出后层、没碰撞
+    //作物不挡光、能透出后层、没碰撞
     public static boolean isCrop(int blockType) {
-        return blockType == GameMap.WHEAT;
+        return blockType == GameMap.WHEAT
+                || blockType == GameMap.CARROT_CROP
+                || blockType == GameMap.POTATO_CROP;
     }
 
     public static boolean isPlant(int blockType) {
@@ -110,10 +112,24 @@ public final class BlockRenderer {
     public static boolean isSeeThrough(int blockType) {
         return blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES || blockType == GameMap.WATER
                 || isPlant(blockType)
+                || isCrop(blockType)
                 || blockType == GameMap.LAVA
                 || blockType == GameMap.TORCH || blockType == GameMap.SAPLING_BLOCK
                 || blockType == GameMap.BIRCH_SAPLING_BLOCK
-                || blockType == GameMap.FIRE;
+                || blockType == GameMap.FIRE
+                || blockType == GameMap.SOUL_FIRE
+                || blockType == GameMap.NETHER_PORTAL
+                || blockType == GameMap.OAK_TRAPDOOR
+                || blockType == GameMap.BIRCH_TRAPDOOR
+                || blockType == GameMap.SPAWNER
+                || blockType == GameMap.NETHER_BRICK_STAIRS
+                || blockType == GameMap.NETHER_BRICK_FENCE;
+    }
+
+    //围栏除了连相邻围栏，也会连真正占满一格的不透明方块；窗格和墙边的栏杆因此能接上
+    private static boolean fenceNeighbor(int blockType) {
+        return blockType == GameMap.NETHER_BRICK_FENCE
+                || (blockType != GameMap.AIR && !isSeeThrough(blockType));
     }
 
     public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
@@ -153,18 +169,109 @@ public final class BlockRenderer {
             return;
         }
 
-        //小麦：按阶段换图，贴着格子下沿画
+        //作物：按阶段换图，贴着格子下沿画
         if (isCrop(blockType)) {
             int stage = map.getCropStage(x, y, layer);
 
             if (stage < 0) stage = 0;
             if (stage > 7) stage = 7;
 
-            BufferedImage img = Textures.WHEAT_STAGES[stage];
+            BufferedImage img;
+            if (blockType == GameMap.WHEAT) {
+                img = Textures.WHEAT_STAGES[stage];
+            } else {
+                //胡萝卜和马铃薯原版只有四张看起来不同的阶段图
+                int visual = stage <= 1 ? 0 : stage <= 3 ? 1 : stage <= 6 ? 2 : 3;
+                img = blockType == GameMap.CARROT_CROP
+                        ? Textures.CARROT_STAGES[visual]
+                        : Textures.POTATO_STAGES[visual];
+            }
 
             if (img != null) {
                 int w = blockSize * 2 / 3;
-                g.drawImage(img, screenX + (blockSize - w) / 2, screenY + blockSize - blockSize, w, blockSize, null);
+                g.drawImage(img, screenX + (blockSize - w) / 2, screenY, w, blockSize, null);
+            }
+            return;
+        }
+
+        //活板门：关闭时只画顶部一条侧面，打开时画整张顶面
+        if (GameMap.isTrapdoorBlock(blockType)) {
+            boolean open = map.isTrapdoorOpen(x, y, layer);
+            BufferedImage img;
+
+            if (open) {
+                img = blockType == GameMap.OAK_TRAPDOOR
+                        ? Textures.OAK_TRAPDOOR_TOP
+                        : Textures.BIRCH_TRAPDOOR_TOP;
+                if (img != null) {
+                    g.drawImage(img, screenX, screenY, blockSize, blockSize, null);
+                }
+            } else {
+                img = blockType == GameMap.OAK_TRAPDOOR
+                        ? Textures.OAK_TRAPDOOR_SIDE
+                        : Textures.BIRCH_TRAPDOOR_SIDE;
+                if (img != null) {
+                    g.drawImage(img, screenX, screenY, blockSize, img.getHeight(), null);
+                }
+            }
+            return;
+        }
+
+        //下界砖楼梯：下半格整格，上半格占半边，朝向跟着放置时的左右方向
+        if (blockType == GameMap.NETHER_BRICK_STAIRS) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (arr != null && arr[layer] != null) {
+                BufferedImage img = arr[layer];
+                int halfH = blockSize / 2;
+                int bottomH = blockSize - halfH;
+
+                //这个重载的后两个坐标是右下角，不是宽高
+                g.drawImage(img, screenX, screenY + halfH,
+                        screenX + blockSize, screenY + blockSize,
+                        0, img.getHeight() / 2, img.getWidth(), img.getHeight(), null);
+
+                boolean flipped = map.isStairsFlipped(x, y, layer);
+                int stepW = blockSize / 2;
+                int stepX = flipped ? screenX : screenX + blockSize - stepW;
+                int srcX = flipped ? img.getWidth() / 2 : 0;
+                g.drawImage(img, stepX, screenY, stepX + stepW, screenY + halfH,
+                        srcX, 0, srcX + img.getWidth() / 2, img.getHeight() / 2, null);
+            }
+            return;
+        }
+
+        //下界砖围栏：中间一根柱子，左右相邻是围栏时接两条横栏
+        if (blockType == GameMap.NETHER_BRICK_FENCE) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (arr != null && arr[layer] != null) {
+                BufferedImage img = arr[layer];
+                int postW = Math.max(2, blockSize / 4);
+                int postX = screenX + (blockSize - postW) / 2;
+                int railH = Math.max(2, blockSize * 3 / 16);
+                int railY1 = screenY + blockSize * 5 / 16;
+                int railY2 = screenY + blockSize * 10 / 16;
+
+                boolean left = fenceNeighbor(map.getBlock(x - 1, y, layer));
+                boolean right = fenceNeighbor(map.getBlock(x + 1, y, layer));
+
+                if (left) {
+                    g.drawImage(img, screenX, railY1, screenX + blockSize / 2, railY1 + railH,
+                            0, 0, img.getWidth(), img.getHeight(), null);
+                    g.drawImage(img, screenX, railY2, screenX + blockSize / 2, railY2 + railH,
+                            0, 0, img.getWidth(), img.getHeight(), null);
+                }
+                if (right) {
+                    g.drawImage(img, screenX + blockSize / 2, railY1,
+                            screenX + blockSize, railY1 + railH,
+                            0, 0, img.getWidth(), img.getHeight(), null);
+                    g.drawImage(img, screenX + blockSize / 2, railY2,
+                            screenX + blockSize, railY2 + railH,
+                            0, 0, img.getWidth(), img.getHeight(), null);
+                }
+
+                g.drawImage(img, postX, screenY, postW, blockSize, null);
             }
             return;
         }
@@ -221,12 +328,29 @@ public final class BlockRenderer {
             return;
         }
 
+        //刷怪笼：先画里面的烈焰人和小火星，后面的笼子贴图照常盖上去
+        if (blockType == GameMap.SPAWNER) {
+            drawSpawnerInner(g, screenX, screenY, x, y, layer);
+        }
+
         //火：用火焰帧贴图铺满这一格，一直跳动画
-        if (blockType == GameMap.FIRE) {
-            BufferedImage[] frames = Textures.FIRE_FRAMES_A;
+        if (blockType == GameMap.FIRE || blockType == GameMap.SOUL_FIRE) {
+            BufferedImage[] frames = blockType == GameMap.SOUL_FIRE
+                    ? Textures.SOUL_FIRE_FRAMES_A : Textures.FIRE_FRAMES_A;
 
             if (frames != null && frames.length > 0) {
                 int frame = (int) ((System.currentTimeMillis() / 90) % frames.length);
+                g.drawImage(frames[frame], screenX, screenY, blockSize, blockSize, null);
+            }
+            return;
+        }
+
+        //下界传送门：紫色动画，整格铺满
+        if (blockType == GameMap.NETHER_PORTAL) {
+            BufferedImage[] frames = Textures.NETHER_PORTAL_FRAMES;
+
+            if (frames != null && frames.length > 0) {
+                int frame = (int) ((System.currentTimeMillis() / 50) % frames.length);
                 g.drawImage(frames[frame], screenX, screenY, blockSize, blockSize, null);
             }
             return;
@@ -296,6 +420,10 @@ public final class BlockRenderer {
             }
 
             if (imgs == null) imgs = Textures.BLOCK_IMAGES.get(blockType);
+        } else if (blockType == GameMap.FURNACE && map.isFurnaceLit(x, y)
+                && Textures.FURNACE_LIT_IMAGES != null) {
+            //正在烧的熔炉换发光的正面
+            imgs = Textures.FURNACE_LIT_IMAGES;
         }
 
         if (imgs != null && imgs[imgLayer] != null) {
@@ -376,6 +504,49 @@ public final class BlockRenderer {
     }
 
     //掀盖：下半截留在原地，上半截往上提，中间露出的黑洞当箱子内部
+    //刷怪笼内部：烈焰人小图在笼子后面转，旁边飘几颗橙红黄的小火星
+    private void drawSpawnerInner(Graphics g, int screenX, int screenY,
+                                  int x, int y, int layer) {
+        int centerX = screenX + blockSize / 2;
+        int centerY = screenY + blockSize / 2;
+
+        if (Textures.MOB_BLAZE_HEAD != null) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            int size = Math.max(6, blockSize * 2 / 3);
+            double angle = (System.currentTimeMillis() / 1000.0) * 1.4;
+            g2.rotate(angle, centerX, centerY);
+            g2.drawImage(Textures.MOB_BLAZE_HEAD,
+                    centerX - size / 2, centerY - size / 2, size, size, null);
+            g2.dispose();
+        }
+
+        java.awt.Color[] colors = {
+                new java.awt.Color(255, 205, 65),
+                new java.awt.Color(255, 130, 35),
+                new java.awt.Color(225, 55, 20)
+        };
+        long now = System.currentTimeMillis();
+
+        for (int i = 0; i < 4; i++) {
+            long seed = ((long) x * 73856093)
+                    ^ ((long) y * 19349663)
+                    ^ ((long) layer * 83492791)
+                    ^ ((long) i * 0x9E3779B9L);
+            double fx = (seed & 0xffff) / 65535.0;
+            double fy = ((seed >>> 16) & 0xffff) / 65535.0;
+            double phase = ((now / 1000.0) * (0.35 + i * 0.07) + fy) % 1.0;
+
+            int px = screenX + (int) (blockSize * (0.28 + fx * 0.44));
+            int py = screenY + (int) (blockSize * (0.68 - phase * 0.32));
+            int size = Math.max(1, blockSize / 16);
+            int alpha = (int) (210 * (1.0 - phase));
+            java.awt.Color c = colors[(int) ((i + now / 180) % colors.length)];
+
+            g.setColor(new java.awt.Color(c.getRed(), c.getGreen(), c.getBlue(), alpha));
+            g.fillRect(px, py, size, size);
+        }
+    }
+
     private int drawOpenChest(Graphics g, BufferedImage img, int screenX, int screenY,
                               float open, boolean leftHalf, boolean rightHalf) {
         //原版箱盖接缝在 5/16 处

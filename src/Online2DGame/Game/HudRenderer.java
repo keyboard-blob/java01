@@ -40,10 +40,46 @@ public final class HudRenderer {
         }
     }
 
+    //鸡腿栏：普通、饥饿效果、消耗闪烁分别用不同贴图
+    private static void drawFoodRow(Graphics g, int startX, int startY, int maxCount, int count,
+                                    boolean hungerEffect, boolean blink) {
+        int icons = (maxCount + 1) / 2;
+
+        BufferedImage empty;
+        BufferedImage half;
+        BufferedImage full;
+
+        if (hungerEffect) {
+            empty = blink ? Textures.foodHungerEmptyFlashIcon : Textures.foodHungerEmptyIcon;
+            half = blink ? Textures.foodHungerHalfFlashIcon : Textures.foodHungerHalfIcon;
+            full = blink ? Textures.foodHungerFlashIcon : Textures.foodHungerIcon;
+        } else {
+            empty = blink ? Textures.foodEmptyFlashIcon : Textures.foodEmptyIcon;
+            half = blink ? Textures.foodHalfFlashIcon : Textures.foodHalfIcon;
+            full = blink ? Textures.foodFlashIcon : Textures.foodIcon;
+        }
+
+        for (int i = 0; i < icons; i++) {
+            int x = startX + i * (ICON_SIZE + ICON_GAP);
+
+            if (empty != null) {
+                g.drawImage(empty, x, startY, ICON_SIZE, ICON_SIZE, null);
+            }
+
+            int remaining = count - i * 2;
+
+            if (remaining >= 2) {
+                if (full != null) g.drawImage(full, x, startY, ICON_SIZE, ICON_SIZE, null);
+            } else if (remaining == 1) {
+                if (half != null) g.drawImage(half, x, startY, ICON_SIZE, ICON_SIZE, null);
+            }
+        }
+    }
+
     //主入口：状态数值和快捷栏都从外面传进来，这里不碰面板状态
     public static void draw(Graphics g, int width, int height,
             int hp, int maxHp, int hg, int maxHg, int am, int maxAm,
-            double saturation, int hurtFlash, int foodFlash,
+            double saturation, int hurtFlash, int foodFlash, boolean hungerEffect,
             ItemStack[] hotbar, int selectedSlot, ItemStack offhand,
             boolean showAir, int air, int airBurstIndex) {
         int slotSize = 40;
@@ -63,9 +99,7 @@ public final class HudRenderer {
                 flash ? Textures.heartFlashIcon : null);
 
         boolean foodBlink = foodFlash > 0 && (foodFlash / 5) % 2 == 0;
-        drawHalfIconRow(g, rightX, bottomY, maxHg, hg,
-                Textures.foodEmptyIcon, Textures.foodIcon,
-                foodBlink ? Textures.foodFlashIcon : null);
+        drawFoodRow(g, rightX, bottomY, maxHg, hg, hungerEffect, foodBlink);
         drawSaturation(g, rightX, bottomY, maxHg, saturation);
 
         if (am > 0) {

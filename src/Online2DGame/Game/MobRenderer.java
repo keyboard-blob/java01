@@ -23,6 +23,8 @@ public class MobRenderer {
     private static BufferedImage zombieHead, zombieBody, zombieArm, zombieLeg;
     private static BufferedImage skeletonHead, skeletonBody, skeletonArm, skeletonLeg;
     private static BufferedImage piglinHead, piglinBody, piglinArm, piglinLeg;
+    private static BufferedImage zombifiedPiglinHead, zombifiedPiglinBody,
+            zombifiedPiglinArm, zombifiedPiglinLeg;
     private static BufferedImage endermanHead, endermanBody, endermanArm, endermanLeg;
     private static BufferedImage witherSkeletonHead, witherSkeletonBody,
             witherSkeletonArm, witherSkeletonLeg;
@@ -164,6 +166,10 @@ public class MobRenderer {
         piglinBody = Textures.loadImage("res/mobs/piglin_body.png");
         piglinArm = Textures.loadImage("res/mobs/piglin_arm.png");
         piglinLeg = Textures.loadImage("res/mobs/piglin_leg.png");
+        zombifiedPiglinHead = Textures.loadImage("res/mobs/zombified_piglin_head.png");
+        zombifiedPiglinBody = Textures.loadImage("res/mobs/zombified_piglin_body.png");
+        zombifiedPiglinArm = Textures.loadImage("res/mobs/zombified_piglin_arm.png");
+        zombifiedPiglinLeg = Textures.loadImage("res/mobs/zombified_piglin_leg.png");
 
         endermanHead = Textures.loadImage("res/mobs/enderman_head.png");
         endermanBody = Textures.loadImage("res/mobs/enderman_body.png");
@@ -629,8 +635,8 @@ public class MobRenderer {
     //是不是人形：这几种共用一套四肢逻辑，只是贴图和尺寸不同
     private static boolean isHumanoid(int type) {
         return type == Mob.ZOMBIE || type == Mob.SKELETON
-                || type == Mob.PIGLIN || type == Mob.ENDERMAN
-                || type == Mob.WITHER_SKELETON;
+                || type == Mob.PIGLIN || type == Mob.ZOMBIFIED_PIGLIN
+                || type == Mob.ENDERMAN || type == Mob.WITHER_SKELETON;
     }
 
     //人形怪：比例和画序照抄史蒂夫，四肢绕各自的根转
@@ -647,6 +653,12 @@ public class MobRenderer {
                 body = piglinBody;
                 arm = piglinArm;
                 leg = piglinLeg;
+                break;
+            case Mob.ZOMBIFIED_PIGLIN:
+                head = zombifiedPiglinHead;
+                body = zombifiedPiglinBody;
+                arm = zombifiedPiglinArm;
+                leg = zombifiedPiglinLeg;
                 break;
             case Mob.ENDERMAN:
                 head = endermanHead;
@@ -682,6 +694,8 @@ public class MobRenderer {
         //整体高 = 头 + 身 + 腿，直接拿贴图高度加，省得给每种怪记一套比例
         int modelH = head.getHeight() + body.getHeight() + leg.getHeight();
         double u = (double) h / modelH;
+        //护甲比身体大一圈，和玩家一样，按模型单位算一个像素的边
+        int armorPad = Math.max(1, (int) Math.round(u * 0.5));
 
         int headH = (int) Math.round(head.getHeight() * u);
         int headW = Math.max(4, (int) Math.round(head.getWidth() * u));
@@ -716,8 +730,9 @@ public class MobRenderer {
         //朝左时镜像了，转的方向跟着反
         double dir = m.facingLeft ? 1 : -1;
 
-        //僵尸和凋零骷髅的手臂都是平举向前的，走路也不摆，摆了就不像了
-        boolean armForward = (m.type == Mob.ZOMBIE || m.type == Mob.WITHER_SKELETON);
+        //僵尸、僵尸猪灵和凋零骷髅的手臂都是平举向前的，走路也不摆，摆了就不像了
+        boolean armForward = (m.type == Mob.ZOMBIE || m.type == Mob.ZOMBIFIED_PIGLIN
+                || m.type == Mob.WITHER_SKELETON);
         double farArm = armForward ? ZOMBIE_ARM_LIFT * dir : -armSwing * dir;
         double nearArm = armForward ? ZOMBIE_ARM_LIFT * dir : armSwing * dir;
 
@@ -734,7 +749,13 @@ public class MobRenderer {
                 else swingArc = 85 - 125 * ((p - 0.45) / 0.55);           // 砸下
             }
 
-            nearArm += swingArc * dir;
+            //僵尸和凋零骷髅两只手一起抬、一起砸，不能只动近侧那只
+            if (armForward) {
+                farArm += swingArc * dir;
+                nearArm += swingArc * dir;
+            } else {
+                nearArm += swingArc * dir;
+            }
         }
 
         //拉弓瞄准：两只手都举起来指向目标
@@ -743,12 +764,21 @@ public class MobRenderer {
             nearArm = m.aimArm;
         }
 
+        //猪灵交易时只让不拿武器的那只手端着金锭略微前伸，拿武器的手保持原姿势
+        boolean piglinBarter = m.type == Mob.PIGLIN && m.barterTime > 0;
+        if (piglinBarter) {
+            farArm = 72 * dir;
+        }
+
         //两条腿站在同一个位置，近侧后画把远侧盖住
         //只有走起来相位相反甩开，远侧那条才露出来
 
         //远侧的腿和臂先画，被身子压住
         drawLimb(g, leg, cx, hipY, legW, legH, -legSwing * dir, m.facingLeft);
+        drawArmorLimb(g, m.armorLegs, 3, cx, hipY, legW, legH, -legSwing * dir, m.facingLeft, armorPad);
+        drawArmorLimb(g, m.armorFeet, 3, cx, hipY, legW, legH, -legSwing * dir, m.facingLeft, armorPad);
         drawLimb(g, arm, cx, shoulderY, armW, armLen, farArm, m.facingLeft);
+        drawArmorLimb(g, m.armorChest, 2, cx, shoulderY, armW, armLen, farArm, m.facingLeft, armorPad);
 
         //骷髅的身子只有镂空的肋骨，没脊椎会看着悬空
         //拿手臂那根骨头竖在中线上当脊柱，压在肋骨后面
@@ -764,18 +794,69 @@ public class MobRenderer {
 
         //身体
         drawSprite(g, body, cx - bodyW / 2, shoulderY, bodyW, bodyH, m.facingLeft);
+        drawArmorSprite(g, m.armorChest, 1, cx - bodyW / 2, shoulderY, bodyW, bodyH, m.facingLeft, armorPad);
 
-        //朝右的时候，武器先画在身体上面，再让近侧的手臂压住握把
+        //头先画，近侧手臂和手里的东西最后压在头上
+        if (piglinBarter) {
+            java.awt.Graphics2D headG = (java.awt.Graphics2D) g.create();
+            headG.rotate(Math.toRadians(m.facingLeft ? -12 : 12),
+                    cx, top + headH / 2.0);
+            drawSprite(headG, head, cx - headW / 2, top, headW, headH, m.facingLeft);
+            drawArmorSprite(headG, m.armorHead, 0, cx - headW / 2, top,
+                    headW, headH, m.facingLeft, armorPad);
+            headG.dispose();
+        } else {
+            drawSprite(g, head, cx - headW / 2, top, headW, headH, m.facingLeft);
+            drawArmorSprite(g, m.armorHead, 0, cx - headW / 2, top, headW, headH, m.facingLeft, armorPad);
+        }
+
+        //猪灵交易时另一只手端着金锭
+        if (piglinBarter) {
+            drawMobOffhand(g, m, cx, shoulderY, armLen, farArm, u);
+        }
+
+        //朝右的时候，武器在身体和头上面，再让近侧的手臂压住握把
         if (!m.facingLeft && m.heldType != 0) {
             drawMobHeld(g, m, cx, shoulderY, armLen, nearArm, u);
         }
 
-        //近侧的臂和腿
-        drawLimb(g, arm, cx, shoulderY, armW, armLen, nearArm, m.facingLeft);
+        //近侧的腿和手臂
         drawLimb(g, leg, cx, hipY, legW, legH, legSwing * dir, m.facingLeft);
+        drawArmorLimb(g, m.armorLegs, 3, cx, hipY, legW, legH, legSwing * dir, m.facingLeft, armorPad);
+        drawArmorLimb(g, m.armorFeet, 3, cx, hipY, legW, legH, legSwing * dir, m.facingLeft, armorPad);
+        drawLimb(g, arm, cx, shoulderY, armW, armLen, nearArm, m.facingLeft);
+        drawArmorLimb(g, m.armorChest, 2, cx, shoulderY, armW, armLen, nearArm, m.facingLeft, armorPad);
+    }
 
-        //头
-        drawSprite(g, head, cx - headW / 2, top, headW, headH, m.facingLeft);
+    private static void drawArmorSprite(Graphics g, int armorType, int part,
+                                        int x, int y, int w, int h, boolean flip, int pad) {
+        if (armorType == 0) return;
+        BufferedImage img = PlayerRenderer.armorPart(armorType, true, part);
+        if (img != null) {
+            drawSprite(g, img, x - pad, y - pad, w + pad * 2, h + pad * 2, flip);
+        }
+    }
+
+    private static void drawArmorLimb(Graphics g, int armorType, int part, int cx, int pivotY,
+                                      int limbW, int limbH, double angleDeg, boolean flip, int pad) {
+        if (armorType == 0) return;
+        BufferedImage img = PlayerRenderer.armorPart(armorType, true, part);
+        if (img == null) return;
+
+        int x = cx - limbW / 2 - pad;
+        int y = pivotY - pad;
+        int w = limbW + pad * 2;
+        int h = limbH + pad * 2;
+
+        if (angleDeg == 0) {
+            drawSprite(g, img, x, y, w, h, flip);
+            return;
+        }
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.rotate(Math.toRadians(angleDeg), cx, pivotY);
+        drawSprite(g2, img, x, y, w, h, flip);
+        g2.dispose();
     }
 
     //一条胳膊或一条腿：绕根部正中转，跟玩家的写法一致
@@ -806,8 +887,9 @@ public class MobRenderer {
         //弓弩有锚点，抓在手上就行，不再往前推
         boolean anchored = held == GameMap.BOW || held == GameMap.CROSSBOW;
 
-        //只有僵尸和凋零骷髅的武器收得靠近身体，别的怪保持原样
-        boolean zombieLike = m.type == Mob.ZOMBIE || m.type == Mob.WITHER_SKELETON;
+        //只有僵尸、僵尸猪灵和凋零骷髅的武器收得靠近身体，别的怪保持原样
+        boolean zombieLike = m.type == Mob.ZOMBIE || m.type == Mob.ZOMBIFIED_PIGLIN
+                || m.type == Mob.WITHER_SKELETON;
         if (!anchored) {
             handX += (m.facingLeft ? -1 : 1) * size * (zombieLike ? -0.05 : 0.325);
         }
@@ -823,6 +905,18 @@ public class MobRenderer {
         }
 
         PlayerRenderer.drawHeldItem(g, held, (int) handX, (int) handY, size, m.facingLeft, angle);
+    }
+
+    //猪灵另一只手里的金锭；手跟着远侧手臂的末端走
+    private static void drawMobOffhand(Graphics g, Mob m, int cx, int shoulderY,
+                                       int armLen, double armAngle, double unit) {
+        int size = (int) Math.round(PlayerRenderer.heldUnits(GameMap.GOLD_INGOT) * unit);
+        double rad = Math.toRadians(armAngle);
+        double handX = cx - Math.sin(rad) * armLen;
+        double handY = shoulderY + Math.cos(rad) * armLen;
+
+        PlayerRenderer.drawHeldItem(g, GameMap.GOLD_INGOT,
+                (int) handX, (int) handY, size, m.facingLeft, 0);
     }
 
     //苦力怕：方块身子加四条短腿，头就是那张标志性的脸

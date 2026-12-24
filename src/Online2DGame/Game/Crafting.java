@@ -25,6 +25,15 @@ public class Crafting {
             new Recipe(new String[]{"PP", "PP"}, GameMap.CRAFTING_TABLE, 1, false),
             new Recipe(new String[]{"RRR", "R R", "RRR"}, GameMap.FURNACE, 1, false),
             new Recipe(new String[]{"PPP", "P P", "PPP"}, GameMap.CHEST, 1, false),
+            new Recipe(new String[]{"PPP", "PPP"}, GameMap.OAK_TRAPDOOR, 2, false),
+            new Recipe(new String[]{"PPP", "PPP"}, GameMap.BIRCH_TRAPDOOR, 2, false),
+            //下界砖块、楼梯、围栏
+            new Recipe(new String[]{"NN", "NN"}, GameMap.NETHER_BRICKS, 1, false),
+            new Recipe(new String[]{"X  ", "XX ", "XXX"}, GameMap.NETHER_BRICK_STAIRS, 4, false),
+            new Recipe(new String[]{"XNX", "XNX"}, GameMap.NETHER_BRICK_FENCE, 6, false),
+            //石英块、萤石
+            new Recipe(new String[]{"QQ", "QQ"}, GameMap.QUARTZ_BLOCK, 1, false),
+            new Recipe(new String[]{"ZZ", "ZZ"}, GameMap.GLOWSTONE, 1, false),
             new Recipe(new String[]{"C", "S"}, GameMap.TORCH, 4, false),
             new Recipe(new String[]{"PP", " S", " S"}, GameMap.wooden_hoe, 1, false),
             new Recipe(new String[]{"RR", " S", " S"}, GameMap.stone_hoe, 1, false),
@@ -63,8 +72,18 @@ public class Crafting {
             new Recipe(new String[]{" I", "I "}, GameMap.SHEARS, 1, false),
             new Recipe(new String[]{"I I", " I "}, GameMap.BUCKET, 1, false),
             new Recipe(new String[]{"B"}, GameMap.BONE_MEAL, 3, true),
+            //炽焰粉：一根烈焰棒拆成两份；末影之眼：末影珍珠 + 烈焰粉，不要求摆位
+            new Recipe(new String[]{"A"}, GameMap.BLAZE_POWDER, 2, true),
+            new Recipe(new String[]{"eb"}, GameMap.ENDER_EYE, 1, true),
             new Recipe(new String[]{"MMM", "MMM", "MMM"}, GameMap.BONE_BLOCK, 1, false),
             new Recipe(new String[]{"K"}, GameMap.BONE_MEAL, 9, true),
+            //锭和粒互换
+            new Recipe(new String[]{"G"}, GameMap.GOLD_NUGGET, 9, true),
+            new Recipe(new String[]{"I"}, GameMap.IRON_NUGGET, 9, true),
+            new Recipe(new String[]{"U"}, GameMap.COPPER_NUGGET, 9, true),
+            new Recipe(new String[]{"ggg", "ggg", "ggg"}, GameMap.GOLD_INGOT, 1, false),
+            new Recipe(new String[]{"iii", "iii", "iii"}, GameMap.IRON_INGOT, 1, false),
+            new Recipe(new String[]{"ccc", "ccc", "ccc"}, GameMap.COPPER_INGOT, 1, false),
 
             new Recipe(new String[]{"III", "I I"}, GameMap.iron_helmet, 1, false),
             new Recipe(new String[]{"I I", "III", "III"}, GameMap.iron_chestplate, 1, false),
@@ -137,8 +156,12 @@ public class Crafting {
             java.util.List<java.util.Map<Character, Integer>> combos = new java.util.ArrayList<>();
             combos.add(new java.util.HashMap<>());
 
+            int wantedPlank = r.output == GameMap.OAK_TRAPDOOR ? GameMap.PLANKS
+                    : r.output == GameMap.BIRCH_TRAPDOOR ? GameMap.BIRCH_PLANKS : -1;
+
             for (char c : chars) {
                 int[] types = itemTypesForSymbol(c);
+                if (wantedPlank != -1 && c == 'P') types = new int[]{wantedPlank};
                 java.util.List<java.util.Map<Character, Integer>> next = new java.util.ArrayList<>();
 
                 for (java.util.Map<Character, Integer> combo : combos) {
@@ -227,6 +250,19 @@ public class Crafting {
             case 'F': return GameMap.FLINT;
             case 'E': return GameMap.FEATHER;
             case 'R': return GameMap.COBBLESTONE;
+            case 'N': return GameMap.NETHER_BRICK;
+            case 'X': return GameMap.NETHER_BRICKS;
+            case 'Q': return GameMap.QUARTZ;
+            case 'Y': return GameMap.QUARTZ_BLOCK;
+            case 'Z': return GameMap.GLOWSTONE_DUST;
+            case 'O': return GameMap.GLOWSTONE;
+            case 'g': return GameMap.GOLD_NUGGET;
+            case 'i': return GameMap.IRON_NUGGET;
+            case 'c': return GameMap.COPPER_NUGGET;
+            case 'A': return GameMap.BLAZE_ROD;
+            case 'e': return GameMap.ENDER_PEARL;
+            case 'b': return GameMap.BLAZE_POWDER;
+            case 'y': return GameMap.ENDER_EYE;
             default: return -1;
         }
     }
@@ -252,9 +288,15 @@ public class Crafting {
         }
 
         for (Recipe r : RECIPES) {
-            //不成形的配方只认单个物品
+            //活板门要看实际木板种类，不能拿桦木木板合成橡木活板门
+            if (r.output == GameMap.OAK_TRAPDOOR
+                    && !onlyType(grid, GameMap.PLANKS)) continue;
+            if (r.output == GameMap.BIRCH_TRAPDOOR
+                    && !onlyType(grid, GameMap.BIRCH_PLANKS)) continue;
+
+            //不成形的配方不看摆位，但材料种类和数量必须完全一致
             if (r.shapeless) {
-                if (used == 1 && symbol(only) == r.pattern[0].charAt(0)) {
+                if (matchesShapeless(r.pattern, cells, used)) {
                     return new ItemStack(r.output, r.count);
                 }
                 continue;
@@ -267,6 +309,43 @@ public class Crafting {
             }
         }
         return null;
+    }
+
+    private static boolean onlyType(ItemStack[] grid, int type) {
+        boolean any = false;
+        for (ItemStack s : grid) {
+            if (s == null || s.type == GameMap.AIR) continue;
+            if (s.type != type) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    private static boolean matchesShapeless(String[] pattern, char[][] cells, int used) {
+        int[] need = new int[256];
+        int required = 0;
+
+        for (String row : pattern) {
+            for (char c : row.toCharArray()) {
+                if (c == ' ') continue;
+                need[c]++;
+                required++;
+            }
+        }
+
+        if (required == 0 || required != used) return false;
+
+        int[] have = new int[256];
+        for (char[] row : cells) {
+            for (char c : row) {
+                if (c != ' ') have[c]++;
+            }
+        }
+
+        for (int i = 0; i < need.length; i++) {
+            if (need[i] != have[i]) return false;
+        }
+        return true;
     }
 
     private static char symbol(int type) {
@@ -290,6 +369,19 @@ public class Crafting {
         //圆石、石头、板岩在配方里当同一种材料
         if (type == GameMap.STONE || type == GameMap.COBBLESTONE
                 || type == GameMap.DEEPSLATE) return 'R';
+        if (type == GameMap.NETHER_BRICK) return 'N';
+        if (type == GameMap.NETHER_BRICKS) return 'X';
+        if (type == GameMap.QUARTZ) return 'Q';
+        if (type == GameMap.QUARTZ_BLOCK) return 'Y';
+        if (type == GameMap.GLOWSTONE_DUST) return 'Z';
+        if (type == GameMap.GLOWSTONE) return 'O';
+        if (type == GameMap.GOLD_NUGGET) return 'g';
+        if (type == GameMap.IRON_NUGGET) return 'i';
+        if (type == GameMap.COPPER_NUGGET) return 'c';
+        if (type == GameMap.BLAZE_ROD) return 'A';
+        if (type == GameMap.ENDER_PEARL) return 'e';
+        if (type == GameMap.BLAZE_POWDER) return 'b';
+        if (type == GameMap.ENDER_EYE) return 'y';
         return '?';
     }
 

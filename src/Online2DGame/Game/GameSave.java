@@ -24,12 +24,20 @@ public class GameSave implements java.io.Serializable {
     public int air;
     public double saturation;
     public double hungerAccum;
+    public double hungerEffectTime;
+    public int hungerEffectAmplifier;
+    public double fireResistanceTime;
+    public boolean soulSandSlow;
     public double starveTimer;
     public double worldTime;
     public int gameDay = 1;
     public int weather;
     public double weatherTimer;
     public double weatherIntensity;
+    //新天气：雨旗、雷旗各自独立计时；weatherTimer 保存的是雨旗下一次翻转的剩余秒数
+    public boolean rainActive;
+    public boolean thunderActive;
+    public double thunderTimer;
     public int currentLayer;
     public int selectedSlot;
 
@@ -39,6 +47,8 @@ public class GameSave implements java.io.Serializable {
     public double burnSeconds;
     public double burnAccum;
     public double lavaAccum;
+    public double magmaAccum;
+    public double fireBlockAccum;
     public double airAccum;
     public double regenTimer;
     public ItemStack[] hotbar;
@@ -50,8 +60,10 @@ public class GameSave implements java.io.Serializable {
     public java.util.List<Mob> mobs;
     public java.util.List<DroppedItem> drops;
     public java.util.List<Arrow> arrows;
+    public java.util.List<EnderPearl> enderPearls;
     public java.util.List<FallingSand> fallingSands;
     public java.util.List<Fireball> fireballs;
     public java.util.Map<Long, FurnaceState> furnaces;
     public java.util.Map<Long, ChestState> chests;
+    public java.util.Map<Long, Integer> spawnerDelays;
 }

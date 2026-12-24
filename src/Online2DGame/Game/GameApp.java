@@ -17,37 +17,132 @@ public class GameApp {
 
     //世界尺寸：高度固定，宽度由玩家在 500~2000 之间选
     public static final int WORLD_HEIGHT = 319;
+    public static final int NETHER_HEIGHT = 128;
     public static final int MIN_WORLD_WIDTH = 500;
     public static final int MAX_WORLD_WIDTH = 2000;
     public static final int DEFAULT_WORLD_WIDTH = 2000;
+    public static final String NETHER_PREVIEW_NAME = "下界预览";
 
     private static JFrame frame;
+
+    //当前正在玩的世界；退出、崩溃和关窗口时从这里找要保存的存档
+    private static volatile GamePanel currentGame;
+    private static final Object EXIT_SAVE_LOCK = new Object();
+    private static GamePanel exitSavedGame;
+    private static boolean exitHooksInstalled = false;
 
     //世界列表的轻量缓存，只在第一次进来时读磁盘
     private static List<GameSave> worldCache;
 
     public static void main(String[] args) {
+        installExitHooks();
         SwingUtilities.invokeLater(GameApp::launch);
+    }
+
+    //关闭窗口、JVM 关闭和未捕获异常都尽量先把当前世界存下来
+    private static void installExitHooks() {
+        if (exitHooksInstalled) return;
+        exitHooksInstalled = true;
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                saveCurrentGameForExit();
+            } catch (Throwable ignored) {
+            }
+        }, "java01-exit-save"));
+
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                saveCurrentGameForExit();
+            } catch (Throwable ignored) {
+            }
+            error.printStackTrace();
+        });
+    }
+
+    //保存当前世界，同一个世界只尝试一次，避免关窗口和关闭钩子重复写盘
+    public static void saveCurrentGameForExit() {
+        GamePanel game = currentGame;
+        if (game == null) return;
+
+        synchronized (EXIT_SAVE_LOCK) {
+            if (exitSavedGame == game) return;
+            exitSavedGame = game;
+        }
+
+        Runnable task = () -> {
+            try {
+                game.stopGameTimer();
+                game.saveQuietly();
+            } catch (Throwable ignored) {
+            }
+        };
+
+        if (SwingUtilities.isEventDispatchThread()) {
+            task.run();
+            return;
+        }
+
+        //关窗口或崩溃处理可能不在界面线程，尽量让快照在界面线程做
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        try {
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    task.run();
+                } finally {
+                    done.countDown();
+                }
+            });
+        } catch (Throwable t) {
+            task.run();
+            return;
+        }
+
+        try {
+            done.await(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public static void launch() {
         frame = new JFrame(WINDOW_TITLE);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(1152, 720);
+        setAppIcon(frame);
         frame.setLocationRelativeTo(null);
 
         //关窗口前把当前世界存一下
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                if (frame.getContentPane() instanceof GamePanel) {
-                    ((GamePanel) frame.getContentPane()).saveQuietly();
+                if (currentGame == null && frame.getContentPane() instanceof GamePanel) {
+                    currentGame = (GamePanel) frame.getContentPane();
                 }
+                saveCurrentGameForExit();
             }
         });
 
         showMainMenu();
         frame.setVisible(true);
+    }
+
+    //窗口图标：草方块，没有就用草方块侧面图兜底
+    private static void setAppIcon(JFrame frame) {
+        try {
+            java.io.File file = new java.io.File("res/icon.png");
+            if (!file.isFile()) file = new java.io.File("res/blocks/grass_block_side.png");
+
+            java.awt.image.BufferedImage source = javax.imageio.ImageIO.read(file);
+            if (source == null) return;
+
+            java.util.List<java.awt.Image> icons = new java.util.ArrayList<>();
+            for (int size : new int[]{16, 32, 48, 64}) {
+                icons.add(source.getScaledInstance(size, size, java.awt.Image.SCALE_REPLICATE));
+            }
+            frame.setIconImages(icons);
+        } catch (Exception ignored) {
+        }
     }
 
     public static void showMainMenu() {
@@ -155,20 +250,39 @@ public class GameApp {
     }
 
     public static void startNewWorld(String name, int width) {
+        startNewWorld(name, width, false);
+    }
+
+    //临时入口：先生成一张单独的下界地形图，后面再接传送门
+    public static void startNetherPreview() {
+        String name = NETHER_PREVIEW_NAME;
+
+        if (SaveManager.nameTaken(name)) {
+            loadWorld(name);
+            return;
+        }
+
+        startNewWorld(name, DEFAULT_WORLD_WIDTH, true);
+    }
+
+    private static void startNewWorld(String name, int width, boolean nether) {
         if (width < MIN_WORLD_WIDTH) width = MIN_WORLD_WIDTH;
         if (width > MAX_WORLD_WIDTH) width = MAX_WORLD_WIDTH;
 
         final int worldWidth = width;
-        ProgressPanel progress = new ProgressPanel("创建新的世界", "正在生成地形...");
+        ProgressPanel progress = new ProgressPanel(nether ? "生成下界预览" : "创建新的世界",
+                "正在生成地形...");
         show(progress);
 
         Thread worker = new Thread(() -> {
             GameMap map;
 
             try {
-                map = new GameMap(worldWidth, WORLD_HEIGHT, (percent, message) ->
-                        SwingUtilities.invokeLater(() ->
-                                progress.setProgress((int) (percent * 0.80), message)));
+                map = new GameMap(worldWidth, nether ? NETHER_HEIGHT : WORLD_HEIGHT,
+                        (percent, message) ->
+                                SwingUtilities.invokeLater(() ->
+                                        progress.setProgress((int) (percent * 0.80), message)),
+                        nether);
             } catch (Throwable t) {
                 SwingUtilities.invokeLater(() -> {
                     StyledDialog.message(frame, "生成失败", "生成世界时出错了：\n" + t.getMessage());
@@ -289,6 +403,15 @@ public class GameApp {
     }
 
     private static void showGame(GamePanel panel, String name) {
+        if (currentGame != null && currentGame != panel) {
+            saveCurrentGameForExit();
+        }
+
+        currentGame = panel;
+        synchronized (EXIT_SAVE_LOCK) {
+            exitSavedGame = null;
+        }
+
         frame.setContentPane(panel);
         frame.setTitle(GAME_TITLE_EN + " - " + name);
         frame.revalidate();
@@ -297,6 +420,15 @@ public class GameApp {
     }
 
     private static void show(JPanel panel) {
+        //离开正在玩的世界时先把它存下来，再切界面
+        if (currentGame != null) {
+            saveCurrentGameForExit();
+            currentGame = null;
+            synchronized (EXIT_SAVE_LOCK) {
+                exitSavedGame = null;
+            }
+        }
+
         frame.setContentPane(panel);
         frame.setTitle(WINDOW_TITLE);
         frame.revalidate();

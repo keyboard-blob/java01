@@ -60,9 +60,32 @@ public final class ItemNames {
             case GameMap.CORNFLOWER: return "矢车菊";
             case GameMap.LILY_OF_THE_VALLEY: return "铃兰";
             case GameMap.WHEAT: return "小麦";
+            case GameMap.CARROT_CROP: return "胡萝卜作物";
+            case GameMap.POTATO_CROP: return "马铃薯作物";
+            case GameMap.OAK_TRAPDOOR: return "橡木活板门";
+            case GameMap.BIRCH_TRAPDOOR: return "桦木活板门";
             case GameMap.FIRE: return "火";
+            case GameMap.SOUL_FIRE: return "灵魂火";
             case GameMap.GRAVEL: return "沙砾";
             case GameMap.CHEST: return "箱子";
+            case GameMap.NETHER_PORTAL: return "下界传送门";
+            case GameMap.SPAWNER: return "刷怪笼";
+            case GameMap.NETHERRACK: return "下界岩";
+            case GameMap.BLACKSTONE: return "黑石";
+            case GameMap.GILDED_BLACKSTONE: return "镶金黑石";
+            case GameMap.SOUL_SAND: return "灵魂沙";
+            case GameMap.SOUL_SOIL: return "灵魂土";
+            case GameMap.NETHER_BRICKS: return "下界砖块";
+            case GameMap.NETHER_BRICK_STAIRS: return "下界砖楼梯";
+            case GameMap.NETHER_BRICK_FENCE: return "下界砖围栏";
+            case GameMap.NETHER_QUARTZ_ORE: return "下界石英矿";
+            case GameMap.QUARTZ_BLOCK: return "下界石英块";
+            case GameMap.GLOWSTONE: return "萤石";
+            case GameMap.NETHER_GOLD_ORE: return "下界金矿";
+            case GameMap.MAGMA_BLOCK: return "岩浆块";
+            case GameMap.BEDROCK: return "基岩";
+            case GameMap.CRYING_OBSIDIAN: return "哭泣的黑曜石";
+            case GameMap.DRIED_GHAST: return "干燥的恶魂";
 
             case GameMap.stick: return "木棍";
             case GameMap.wooden_pickaxe: return "木镐";
@@ -83,6 +106,11 @@ public final class ItemNames {
             case GameMap.DIAMOND: return "钻石";
             case GameMap.CHARCOAL: return "木炭";
             case GameMap.COPPER_INGOT: return "铜锭";
+            case GameMap.NETHER_BRICK: return "下界砖";
+            case GameMap.QUARTZ: return "下界石英";
+            case GameMap.GLOWSTONE_DUST: return "萤石粉";
+            case GameMap.IRON_NUGGET: return "铁粒";
+            case GameMap.COPPER_NUGGET: return "铜粒";
             case GameMap.copper_pickaxe: return "铜镐";
             case GameMap.copper_axe: return "铜斧";
             case GameMap.copper_shovel: return "铜锹";
@@ -118,6 +146,14 @@ public final class ItemNames {
             case GameMap.diamond_chestplate: return "钻石胸甲";
             case GameMap.diamond_leggings: return "钻石护腿";
             case GameMap.diamond_boots: return "钻石靴子";
+            case GameMap.leather_helmet: return "皮革头盔";
+            case GameMap.leather_chestplate: return "皮革胸甲";
+            case GameMap.leather_leggings: return "皮革护腿";
+            case GameMap.leather_boots: return "皮革靴子";
+            case GameMap.chainmail_helmet: return "锁链头盔";
+            case GameMap.chainmail_chestplate: return "锁链胸甲";
+            case GameMap.chainmail_leggings: return "锁链护腿";
+            case GameMap.chainmail_boots: return "锁链靴子";
             case GameMap.BONE: return "骨头";
             case GameMap.BONE_MEAL: return "骨粉";
             case GameMap.BIRCH_SAPLING: return "白桦树苗";
@@ -154,8 +190,10 @@ public final class ItemNames {
             case GameMap.SPAWN_GHAST: return "恶魂刷怪蛋";
             case GameMap.SPAWN_WITHER: return "凋灵刷怪蛋";
             case GameMap.SPAWN_ENDER_DRAGON: return "末影龙刷怪蛋";
+            case GameMap.SPAWN_ZOMBIFIED_PIGLIN: return "僵尸猪灵刷怪蛋";
 
             case GameMap.ROTTEN_FLESH: return "腐肉";
+            case GameMap.GOLD_NUGGET: return "金粒";
             case GameMap.STRING: return "线";
             case GameMap.SPIDER_EYE: return "蜘蛛眼";
             case GameMap.GUNPOWDER: return "火药";
@@ -169,6 +207,7 @@ public final class ItemNames {
             case GameMap.DRAGON_EGG: return "龙蛋";
             case GameMap.CARROT: return "胡萝卜";
             case GameMap.POTATO: return "马铃薯";
+            case GameMap.POISONOUS_POTATO: return "毒马铃薯";
             case GameMap.BOW: return "弓";
             case GameMap.CROSSBOW: return "弩";
             case GameMap.FLINT_AND_STEEL: return "打火石";
@@ -180,6 +219,15 @@ public final class ItemNames {
             case GameMap.WATER_BUCKET: return "水桶";
             case GameMap.LAVA_BUCKET: return "岩浆桶";
             case GameMap.SHIELD: return "盾牌";
+            case GameMap.FIRE_CHARGE: return "火焰弹";
+            case GameMap.SPECTRAL_ARROW: return "光灵箭";
+            case GameMap.WATER_BOTTLE: return "水瓶";
+            case GameMap.POTION_FIRE_RESISTANCE: return "抗火药水";
+            case GameMap.SPLASH_POTION_FIRE_RESISTANCE: return "喷溅型抗火药水";
+            case GameMap.ENCHANTED_BOOK: return "附魔书";
+            case GameMap.GLASS_BOTTLE: return "玻璃瓶";
+            case GameMap.BLAZE_POWDER: return "烈焰粉";
+            case GameMap.ENDER_EYE: return "末影之眼";
             default: return "未知物品";
         }
     }

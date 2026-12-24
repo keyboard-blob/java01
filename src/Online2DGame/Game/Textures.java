@@ -28,6 +28,23 @@ public final class Textures {
     public static BufferedImage[] CHEST_BODY_IMAGES;
     public static BufferedImage CHEST_LATCH_IMAGE;
 
+    //正在烧的熔炉正面
+    public static BufferedImage[] FURNACE_LIT_IMAGES;
+
+    //活板门：关着画侧面薄条，打开画完整顶面
+    public static BufferedImage OAK_TRAPDOOR_TOP;
+    public static BufferedImage OAK_TRAPDOOR_SIDE;
+    public static BufferedImage BIRCH_TRAPDOOR_TOP;
+    public static BufferedImage BIRCH_TRAPDOOR_SIDE;
+
+    private static BufferedImage OAK_TRAPDOOR_SHEET;
+    private static BufferedImage BIRCH_TRAPDOOR_SHEET;
+
+    //下界传送门的紫色动画帧
+    public static BufferedImage[] NETHER_PORTAL_FRAMES;
+    //铺满屏幕时用的不透明版本，避免原贴图自带半透明边缘
+    public static BufferedImage[] NETHER_PORTAL_OPAQUE_FRAMES;
+
     //工具和材料的图标，快捷栏里画这些
     public static final Map<Integer, BufferedImage> ITEM_IMAGES = new HashMap<>();
 
@@ -46,8 +63,10 @@ public final class Textures {
     private static BufferedImage LAVA_STILL_SHEET;
     private static BufferedImage LAVA_FLOW_SHEET;
 
-    //小麦八个生长阶段
+    //小麦八个生长阶段，胡萝卜和马铃薯各四张贴图
     public static final BufferedImage[] WHEAT_STAGES = new BufferedImage[8];
+    public static final BufferedImage[] CARROT_STAGES = new BufferedImage[4];
+    public static final BufferedImage[] POTATO_STAGES = new BufferedImage[4];
 
     //草和蕨的贴图是灰度的，原版靠群系染色
     private static final Color PLANT_COLOR = new Color(160, 205, 125);
@@ -63,6 +82,9 @@ public final class Textures {
     public static BufferedImage MOB_PIG;
     public static BufferedImage MOB_CHICKEN;
 
+    //刷怪笼里面的烈焰人正面，没有侧身贴图就用正面转
+    public static BufferedImage MOB_BLAZE_HEAD;
+
     //攻击冷却用的剑标：正常一把、压黑一把
     public static BufferedImage ATTACK_SWORD;
     public static BufferedImage ATTACK_SWORD_DARK;
@@ -76,13 +98,36 @@ public final class Textures {
     private static BufferedImage FIRE_SHEET_A;
     private static BufferedImage FIRE_SHEET_B;
 
+    //灵魂火动画，同样是两条贴图
+    public static BufferedImage[] SOUL_FIRE_FRAMES_A;
+    public static BufferedImage[] SOUL_FIRE_FRAMES_B;
+
+    private static BufferedImage SOUL_FIRE_SHEET_A;
+    private static BufferedImage SOUL_FIRE_SHEET_B;
+
+    //16×512 的传送门动画条
+    private static BufferedImage NETHER_PORTAL_SHEET;
+
     //状态栏图标：心、鸡腿、护甲，空的当底
     public static BufferedImage heartIcon;
     public static BufferedImage heartEmptyIcon;
     public static BufferedImage heartFlashIcon;
     public static BufferedImage foodIcon;
+    public static BufferedImage foodHalfIcon;
     public static BufferedImage foodEmptyIcon;
     public static BufferedImage foodFlashIcon;
+    public static BufferedImage foodHalfFlashIcon;
+    public static BufferedImage foodEmptyFlashIcon;
+    public static BufferedImage foodHungerIcon;
+    public static BufferedImage foodHungerHalfIcon;
+    public static BufferedImage foodHungerEmptyIcon;
+    public static BufferedImage foodHungerFlashIcon;
+    public static BufferedImage foodHungerHalfFlashIcon;
+    public static BufferedImage foodHungerEmptyFlashIcon;
+
+    //状态效果图标
+    public static BufferedImage HUNGER_EFFECT_ICON;
+    public static BufferedImage FIRE_RESISTANCE_ICON;
     public static BufferedImage armorIcon;
     public static BufferedImage armorEmptyIcon;
 
@@ -116,8 +161,36 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.WOOD, layerImages(loadImage("res/blocks/oak_log.png")));
         BLOCK_IMAGES.put(GameMap.LEAVES, layerImages(tint(loadImage("res/blocks/oak_leaves.png"), new Color(70, 130, 60))));
         BLOCK_IMAGES.put(GameMap.PLANKS, layerImages(loadImage("res/blocks/oak_planks.png")));
+
+        OAK_TRAPDOOR_SHEET = loadImage("res/blocks/oak_trapdoor.png");
+        BIRCH_TRAPDOOR_SHEET = loadImage("res/blocks/birch_trapdoor.png");
+        BLOCK_IMAGES.put(GameMap.OAK_TRAPDOOR, layerImages(OAK_TRAPDOOR_SHEET));
+        BLOCK_IMAGES.put(GameMap.BIRCH_TRAPDOOR, layerImages(BIRCH_TRAPDOOR_SHEET));
+        ITEM_IMAGES.put(GameMap.OAK_TRAPDOOR, OAK_TRAPDOOR_SHEET);
+        ITEM_IMAGES.put(GameMap.BIRCH_TRAPDOOR, BIRCH_TRAPDOOR_SHEET);
+        ITEM_IMAGES.put(GameMap.NETHER_BRICK_STAIRS, loadImage("res/items/nether_brick_stairs.png"));
+        ITEM_IMAGES.put(GameMap.NETHER_BRICK_FENCE, loadImage("res/items/nether_brick_fence.png"));
         BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
         BLOCK_IMAGES.put(GameMap.GRAVEL, layerImages(loadImage("res/blocks/gravel.png")));
+
+        //下界方块
+        BLOCK_IMAGES.put(GameMap.SPAWNER, layerImages(loadImage("res/blocks/spawner.png")));
+        BLOCK_IMAGES.put(GameMap.NETHERRACK, layerImages(loadImage("res/blocks/netherrack.png")));
+        BLOCK_IMAGES.put(GameMap.BLACKSTONE, layerImages(loadImage("res/blocks/blackstone.png")));
+        BLOCK_IMAGES.put(GameMap.GILDED_BLACKSTONE, layerImages(loadImage("res/blocks/gilded_blackstone.png")));
+        BLOCK_IMAGES.put(GameMap.SOUL_SAND, layerImages(loadImage("res/blocks/soul_sand.png")));
+        BLOCK_IMAGES.put(GameMap.SOUL_SOIL, layerImages(loadImage("res/blocks/soul_soil.png")));
+        BLOCK_IMAGES.put(GameMap.NETHER_BRICKS, layerImages(loadImage("res/blocks/nether_bricks.png")));
+        BLOCK_IMAGES.put(GameMap.NETHER_BRICK_STAIRS, layerImages(loadImage("res/blocks/nether_bricks.png")));
+        BLOCK_IMAGES.put(GameMap.NETHER_BRICK_FENCE, layerImages(loadImage("res/blocks/nether_bricks.png")));
+        BLOCK_IMAGES.put(GameMap.NETHER_QUARTZ_ORE, layerImages(loadImage("res/blocks/nether_quartz_ore.png")));
+        BLOCK_IMAGES.put(GameMap.QUARTZ_BLOCK, layerImages(loadImage("res/blocks/quartz_block.png")));
+        BLOCK_IMAGES.put(GameMap.GLOWSTONE, layerImages(loadImage("res/blocks/glowstone.png")));
+        BLOCK_IMAGES.put(GameMap.NETHER_GOLD_ORE, layerImages(loadImage("res/blocks/nether_gold_ore.png")));
+        BLOCK_IMAGES.put(GameMap.MAGMA_BLOCK, layerImages(loadImage("res/blocks/magma.png")));
+        BLOCK_IMAGES.put(GameMap.BEDROCK, layerImages(loadImage("res/blocks/bedrock.png")));
+        BLOCK_IMAGES.put(GameMap.CRYING_OBSIDIAN, layerImages(loadImage("res/blocks/crying_obsidian.png")));
+        BLOCK_IMAGES.put(GameMap.DRIED_GHAST, layerImages(loadImage("res/blocks/dried_ghast.png")));
         //矿石和石头一样，第一层就压暗，看着像埋在石头里
         //煤炭矿的黑点太密，整张图比石头暗一截，提亮一点补回来
         BLOCK_IMAGES.put(GameMap.COAL_ORE, layerImages(brighten(loadImage("res/blocks/coal_ore.png"), 1.5), STONE_SHADES));
@@ -126,6 +199,7 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.GOLD_ORE, layerImages(brighten(loadImage("res/blocks/gold_ore.png"), 1.5), STONE_SHADES));
         BLOCK_IMAGES.put(GameMap.DIAMOND_ORE, layerImages(brighten(loadImage("res/blocks/diamond_ore.png"), 1.5), STONE_SHADES));
         BLOCK_IMAGES.put(GameMap.FURNACE, layerImages(loadImage("res/blocks/furnace_front.png")));
+        FURNACE_LIT_IMAGES = layerImages(loadImage("res/blocks/furnace_front_on.png"));
         BLOCK_IMAGES.put(GameMap.DEEPSLATE, layerImages(loadImage("res/blocks/deepslate.png"), STONE_SHADES));
         BLOCK_IMAGES.put(GameMap.DEEPSLATE_COAL_ORE, layerImages(loadImage("res/blocks/deepslate_coal_ore.png"), STONE_SHADES));
         BLOCK_IMAGES.put(GameMap.DEEPSLATE_COPPER_ORE, layerImages(loadImage("res/blocks/deepslate_copper_ore.png"), STONE_SHADES));
@@ -161,6 +235,10 @@ public final class Textures {
         for (int i = 0; i < 8; i++) {
             WHEAT_STAGES[i] = brighten(loadImage("res/blocks/wheat_stage" + i + ".png"), 1.45);
         }
+        for (int i = 0; i < 4; i++) {
+            CARROT_STAGES[i] = brighten(loadImage("res/blocks/carrots_stage" + i + ".png"), 1.45);
+            POTATO_STAGES[i] = brighten(loadImage("res/blocks/potatoes_stage" + i + ".png"), 1.45);
+        }
 
         BLOCK_IMAGES.put(GameMap.DANDELION, layerImages(loadImage("res/blocks/dandelion.png")));
         BLOCK_IMAGES.put(GameMap.POPPY, layerImages(loadImage("res/blocks/poppy.png")));
@@ -180,6 +258,7 @@ public final class Textures {
         MOB_SHEEP_WOOL = loadImage("res/mobs/sheep_fur.png");
         MOB_PIG = loadImage("res/mobs/pig.png");
         MOB_CHICKEN = loadImage("res/mobs/chicken.png");
+        MOB_BLAZE_HEAD = loadImage("res/mobs/blaze_head.png");
 
         MobRenderer.load();
 
@@ -194,6 +273,11 @@ public final class Textures {
         //16×512 的动画条，缩放阶段再切开
         FIRE_SHEET_A = FIRE[0];
         FIRE_SHEET_B = FIRE[1];
+
+        SOUL_FIRE_SHEET_A = loadImage("res/blocks/soul_fire_0.png");
+        SOUL_FIRE_SHEET_B = loadImage("res/blocks/soul_fire_1.png");
+
+        NETHER_PORTAL_SHEET = loadImage("res/blocks/nether_portal.png");
 
         BLOCK_IMAGES.put(GameMap.WATER, layerImages(translucent(
                 tint(loadImage("res/blocks/water_still.png"), new Color(70, 130, 220)), 0.72f)));
@@ -258,6 +342,7 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.SPAWN_GHAST, loadImage("res/items/ghast_spawn_egg.png"));
         ITEM_IMAGES.put(GameMap.SPAWN_WITHER, loadImage("res/items/wither_spawn_egg.png"));
         ITEM_IMAGES.put(GameMap.SPAWN_ENDER_DRAGON, loadImage("res/items/ender_dragon_spawn_egg.png"));
+        ITEM_IMAGES.put(GameMap.SPAWN_ZOMBIFIED_PIGLIN, loadImage("res/items/zombified_piglin_spawn_egg.png"));
         ITEM_IMAGES.put(GameMap.BONE_MEAL, loadImage("res/items/bone_meal.png"));
         ITEM_IMAGES.put(GameMap.SHEARS, loadImage("res/items/shears.png"));
         ITEM_IMAGES.put(GameMap.BUCKET, loadImage("res/items/bucket.png"));
@@ -278,6 +363,14 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.diamond_chestplate, loadImage("res/items/diamond_chestplate.png"));
         ITEM_IMAGES.put(GameMap.diamond_leggings, loadImage("res/items/diamond_leggings.png"));
         ITEM_IMAGES.put(GameMap.diamond_boots, loadImage("res/items/diamond_boots.png"));
+        ITEM_IMAGES.put(GameMap.leather_helmet, loadImage("res/items/leather_helmet.png"));
+        ITEM_IMAGES.put(GameMap.leather_chestplate, loadImage("res/items/leather_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.leather_leggings, loadImage("res/items/leather_leggings.png"));
+        ITEM_IMAGES.put(GameMap.leather_boots, loadImage("res/items/leather_boots.png"));
+        ITEM_IMAGES.put(GameMap.chainmail_helmet, loadImage("res/items/chainmail_helmet.png"));
+        ITEM_IMAGES.put(GameMap.chainmail_chestplate, loadImage("res/items/chainmail_chestplate.png"));
+        ITEM_IMAGES.put(GameMap.chainmail_leggings, loadImage("res/items/chainmail_leggings.png"));
+        ITEM_IMAGES.put(GameMap.chainmail_boots, loadImage("res/items/chainmail_boots.png"));
         ITEM_IMAGES.put(GameMap.SHIELD, loadImage("res/items/shield.png"));
         ITEM_IMAGES.put(GameMap.copper_pickaxe, loadImage("res/items/copper_pickaxe.png"));
         ITEM_IMAGES.put(GameMap.copper_axe, loadImage("res/items/copper_axe.png"));
@@ -298,6 +391,12 @@ public final class Textures {
 
         //生物掉落物
         ITEM_IMAGES.put(GameMap.ROTTEN_FLESH, loadImage("res/items/rotten_flesh.png"));
+        ITEM_IMAGES.put(GameMap.GOLD_NUGGET, loadImage("res/items/gold_nugget.png"));
+        ITEM_IMAGES.put(GameMap.IRON_NUGGET, loadImage("res/items/iron_nugget.png"));
+        ITEM_IMAGES.put(GameMap.COPPER_NUGGET, loadImage("res/items/copper_nugget.png"));
+        ITEM_IMAGES.put(GameMap.NETHER_BRICK, loadImage("res/items/nether_brick.png"));
+        ITEM_IMAGES.put(GameMap.QUARTZ, loadImage("res/items/quartz.png"));
+        ITEM_IMAGES.put(GameMap.GLOWSTONE_DUST, loadImage("res/items/glowstone_dust.png"));
         ITEM_IMAGES.put(GameMap.STRING, loadImage("res/items/string.png"));
         ITEM_IMAGES.put(GameMap.SPIDER_EYE, loadImage("res/items/spider_eye.png"));
         ITEM_IMAGES.put(GameMap.GUNPOWDER, loadImage("res/items/gunpowder.png"));
@@ -311,6 +410,7 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.DRAGON_EGG, loadImage("res/items/dragon_egg.png"));
         ITEM_IMAGES.put(GameMap.CARROT, loadImage("res/items/carrot.png"));
         ITEM_IMAGES.put(GameMap.POTATO, loadImage("res/items/potato.png"));
+        ITEM_IMAGES.put(GameMap.POISONOUS_POTATO, loadImage("res/items/poisonous_potato.png"));
         ITEM_IMAGES.put(GameMap.BOW, loadImage("res/items/bow.png"));
         ITEM_IMAGES.put(GameMap.CROSSBOW, loadImage("res/items/crossbow_standby.png"));
         ITEM_IMAGES.put(GameMap.FLINT_AND_STEEL, loadImage("res/items/flint_and_steel.png"));
@@ -321,6 +421,16 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.COOKED_CHICKEN, loadImage("res/items/cooked_chicken.png"));
         ITEM_IMAGES.put(GameMap.WATER_BUCKET, loadImage("res/items/water_bucket.png"));
         ITEM_IMAGES.put(GameMap.LAVA_BUCKET, loadImage("res/items/lava_bucket.png"));
+        ITEM_IMAGES.put(GameMap.FIRE_CHARGE, loadImage("res/items/fire_charge.png"));
+        ITEM_IMAGES.put(GameMap.SPECTRAL_ARROW, loadImage("res/items/spectral_arrow.png"));
+        ITEM_IMAGES.put(GameMap.WATER_BOTTLE, loadImage("res/items/water_bottle.png"));
+        ITEM_IMAGES.put(GameMap.POTION_FIRE_RESISTANCE, loadImage("res/items/potion_fire_resistance.png"));
+        ITEM_IMAGES.put(GameMap.SPLASH_POTION_FIRE_RESISTANCE,
+                loadImage("res/items/splash_potion_fire_resistance.png"));
+        ITEM_IMAGES.put(GameMap.ENCHANTED_BOOK, loadImage("res/items/enchanted_book.png"));
+        ITEM_IMAGES.put(GameMap.GLASS_BOTTLE, loadImage("res/items/glass_bottle.png"));
+        ITEM_IMAGES.put(GameMap.BLAZE_POWDER, loadImage("res/items/blaze_powder.png"));
+        ITEM_IMAGES.put(GameMap.ENDER_EYE, loadImage("res/items/ender_eye.png"));
 
         BOW_PULL[0] = loadImage("res/items/bow_pulling_0.png");
         BOW_PULL[1] = loadImage("res/items/bow_pulling_1.png");
@@ -335,11 +445,22 @@ public final class Textures {
         heartEmptyIcon = loadImage("res/hud/heart_container.png");
         heartFlashIcon = loadImage("res/hud/heart_full_blinking.png");
         foodIcon = loadImage("res/hud/food_full.png");
-        foodFlashIcon = loadImage("res/hud/food_full_flash.png");
+        foodHalfIcon = loadImage("res/hud/food_half.png");
+        foodEmptyIcon = loadImage("res/hud/food_empty.png");
+        foodFlashIcon = loadImage("res/hud/food_full_blinking.png");
+        foodHalfFlashIcon = loadImage("res/hud/food_half_blinking.png");
+        foodEmptyFlashIcon = loadImage("res/hud/food_empty_blinking.png");
+        foodHungerIcon = loadImage("res/hud/food_full_hunger.png");
+        foodHungerHalfIcon = loadImage("res/hud/food_half_hunger.png");
+        foodHungerEmptyIcon = loadImage("res/hud/food_empty_hunger.png");
+        foodHungerFlashIcon = loadImage("res/hud/food_full_hunger_blinking.png");
+        foodHungerHalfFlashIcon = loadImage("res/hud/food_half_hunger_blinking.png");
+        foodHungerEmptyFlashIcon = loadImage("res/hud/food_empty_hunger_blinking.png");
+        HUNGER_EFFECT_ICON = loadImage("res/gui/hunger_effect.png");
+        FIRE_RESISTANCE_ICON = loadImage("res/gui/fire_resistance.png");
 
         foodRingThick = makeOutlined(foodIcon, 16, 3, Color.YELLOW);
         foodRingThin = makeOutlined(foodIcon, 16, 2, Color.YELLOW);
-        foodEmptyIcon = loadImage("res/hud/food_empty.png");
         armorIcon = loadImage("res/hud/armor_full.png");
         armorEmptyIcon = loadImage("res/hud/armor_empty.png");
 
@@ -373,6 +494,7 @@ public final class Textures {
         scaleLayers(CHEST_LEFT_IMAGES, size);
         scaleLayers(CHEST_RIGHT_IMAGES, size);
         if (CHEST_LATCH_IMAGE != null) CHEST_LATCH_IMAGE = scale(CHEST_LATCH_IMAGE, size);
+        scaleLayers(FURNACE_LIT_IMAGES, size);
 
         //裂纹图也要缩放，画的时候才是 1:1
         for (int i = 0; i < breakStages.length; i++) {
@@ -389,16 +511,29 @@ public final class Textures {
         for (int i = 0; i < 8; i++) {
             if (WHEAT_STAGES[i] != null) WHEAT_STAGES[i] = scale(WHEAT_STAGES[i], size);
         }
+        for (int i = 0; i < 4; i++) {
+            if (CARROT_STAGES[i] != null) CARROT_STAGES[i] = scale(CARROT_STAGES[i], size);
+            if (POTATO_STAGES[i] != null) POTATO_STAGES[i] = scale(POTATO_STAGES[i], size);
+        }
+
+        OAK_TRAPDOOR_TOP = scale(OAK_TRAPDOOR_SHEET, size);
+        BIRCH_TRAPDOOR_TOP = scale(BIRCH_TRAPDOOR_SHEET, size);
+        OAK_TRAPDOOR_SIDE = scaleTrapdoorSide(OAK_TRAPDOOR_SHEET, size);
+        BIRCH_TRAPDOOR_SIDE = scaleTrapdoorSide(BIRCH_TRAPDOOR_SHEET, size);
 
         //火焰贴图没有 alpha，黑的当透明处理
         FIRE_FRAMES_A = splitFireFrames(FIRE_SHEET_A, size);
         FIRE_FRAMES_B = splitFireFrames(FIRE_SHEET_B, size);
+        SOUL_FIRE_FRAMES_A = splitFireFrames(SOUL_FIRE_SHEET_A, size);
+        SOUL_FIRE_FRAMES_B = splitFireFrames(SOUL_FIRE_SHEET_B, size);
 
         if (TALL_GRASS_TOP != null) TALL_GRASS_TOP = scale(TALL_GRASS_TOP, size);
         if (LARGE_FERN_TOP != null) LARGE_FERN_TOP = scale(LARGE_FERN_TOP, size);
 
         LAVA_STILL_FRAMES = splitFrames(LAVA_STILL_SHEET, size);
         LAVA_FLOW_FRAMES = splitFrames(LAVA_FLOW_SHEET, size);
+        NETHER_PORTAL_FRAMES = splitFrames(NETHER_PORTAL_SHEET, size);
+        NETHER_PORTAL_OPAQUE_FRAMES = forceOpaqueFrames(NETHER_PORTAL_FRAMES);
     }
 
     //把一组按层压暗的贴图缩到当前方块大小
@@ -476,6 +611,23 @@ public final class Textures {
 
         return out;
     }
+    //活板门关着时只看得到薄薄一条侧面：取原版贴图最下面 3/16 的高度
+    private static BufferedImage scaleTrapdoorSide(BufferedImage sheet, int size) {
+        if (sheet == null) return null;
+
+        int sourceH = Math.max(1, sheet.getHeight() * 3 / 16);
+        int dh = Math.max(1, size * 3 / 16);
+
+        BufferedImage out = new BufferedImage(size, dh, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g2 = out.createGraphics();
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g2.drawImage(sheet, 0, 0, size, dh,
+                0, sheet.getHeight() - sourceH, sheet.getWidth(), sheet.getHeight(), null);
+        g2.dispose();
+        return out;
+    }
+
     //按目标边长等比缩放一张图
     private static BufferedImage scale(BufferedImage src, int size) {
         BufferedImage out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
@@ -490,6 +642,26 @@ public final class Textures {
     }
 
     //全不透明的图转成 RGB，画的时候不用逐像素混合，快一大截
+    private static BufferedImage[] forceOpaqueFrames(BufferedImage[] frames) {
+        if (frames == null) return null;
+
+        BufferedImage[] out = new BufferedImage[frames.length];
+        for (int i = 0; i < frames.length; i++) {
+            BufferedImage src = frames[i];
+            if (src == null) continue;
+
+            BufferedImage frame = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < src.getHeight(); y++) {
+                for (int x = 0; x < src.getWidth(); x++) {
+                    frame.setRGB(x, y, src.getRGB(x, y) | 0xff000000);
+                }
+            }
+            out[i] = frame;
+        }
+
+        return out;
+    }
+
     private static BufferedImage opaque(BufferedImage src) {
         for (int y = 0; y < src.getHeight(); y++) {
             for (int x = 0; x < src.getWidth(); x++) {

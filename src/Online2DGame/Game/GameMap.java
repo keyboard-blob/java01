@@ -10,6 +10,20 @@ public class GameMap implements java.io.Serializable {
 
     //x、y、层，最后一维是三层方块加背景
     private int[][][] map;
+
+    //这张图是不是下界；旧存档里没有这个字段，读进来默认 false
+    private boolean nether;
+
+    //下界预览的出生列，-1 表示还没找过
+    private int netherSpawnX = -1;
+
+    //下界堡垒的范围和桥面高度，用来让堡垒里刷对应的怪
+    private int netherFortressMinX = -1;
+    private int netherFortressMaxX = -1;
+    private int netherFortressDeckY = -1;
+
+    //堡垒里真正生成出来的箱子；旧存档没有这份标记，就按堡垒范围和桥面高度兜底
+    private java.util.Set<Long> fortressChests = new java.util.HashSet<>();
     //每一列的地表高度，画图时按深度压暗要用
     private int[] surfaceHig;
 
@@ -127,8 +141,46 @@ public class GameMap implements java.io.Serializable {
     //木箱
     public static final int CHEST = 55;
 
+    //下界传送门方块
+    public static final int NETHER_PORTAL = 56;
+
+    //胡萝卜和马铃薯作物
+    public static final int CARROT_CROP = 57;
+    public static final int POTATO_CROP = 58;
+
+    //橡木、桦木活板门
+    public static final int OAK_TRAPDOOR = 59;
+    public static final int BIRCH_TRAPDOOR = 60;
+
+    //下界方块
+    public static final int SPAWNER = 61;
+    public static final int NETHERRACK = 62;
+    public static final int BLACKSTONE = 63;
+    public static final int GILDED_BLACKSTONE = 64;
+    public static final int SOUL_SAND = 65;
+    public static final int SOUL_SOIL = 66;
+    public static final int NETHER_BRICKS = 67;
+    public static final int NETHER_BRICK_STAIRS = 68;
+    public static final int NETHER_BRICK_FENCE = 69;
+    public static final int NETHER_QUARTZ_ORE = 70;
+    public static final int QUARTZ_BLOCK = 71;
+    public static final int GLOWSTONE = 72;
+    public static final int NETHER_GOLD_ORE = 73;
+    public static final int MAGMA_BLOCK = 74;
+    public static final int BEDROCK = 75;
+
+    //灵魂火：灵魂沙/灵魂土上的蓝色火，也放到末尾避免改动旧存档编号
+    public static final int SOUL_FIRE = 76;
+
+    //猪灵交易会掉的两个下界方块
+    public static final int CRYING_OBSIDIAN = 77;
+    public static final int DRIED_GHAST = 78;
+
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = CHEST;
+    public static final int LAST_BLOCK = DRIED_GHAST;
+
+    //下界环境光的最低亮度
+    public static final int NETHER_MIN_LIGHT = 8;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -248,8 +300,27 @@ public class GameMap implements java.io.Serializable {
     public static final int WATER_BUCKET = 211;
     public static final int LAVA_BUCKET = 212;
     public static final int SHIELD = 213;
+    public static final int POISONOUS_POTATO = 214;
+    public static final int GOLD_NUGGET = 224;
+    public static final int SPAWN_ZOMBIFIED_PIGLIN = 223;
+    public static final int NETHER_BRICK = 225;
+    public static final int QUARTZ = 226;
+    public static final int GLOWSTONE_DUST = 227;
+    public static final int IRON_NUGGET = 228;
+    public static final int COPPER_NUGGET = 229;
 
-    //四套护甲，头盔、胸甲、护腿、靴子
+    //猪灵交易表里原先没有的物品
+    public static final int FIRE_CHARGE = 230;
+    public static final int SPECTRAL_ARROW = 231;
+    public static final int WATER_BOTTLE = 232;
+    public static final int POTION_FIRE_RESISTANCE = 233;
+    public static final int SPLASH_POTION_FIRE_RESISTANCE = 234;
+    public static final int ENCHANTED_BOOK = 235;
+    public static final int GLASS_BOTTLE = 236;
+    public static final int BLAZE_POWDER = 237;
+    public static final int ENDER_EYE = 238;
+
+    //四套基础护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
     public static final int copper_chestplate = 139;
     public static final int copper_leggings = 140;
@@ -269,6 +340,17 @@ public class GameMap implements java.io.Serializable {
     public static final int diamond_chestplate = 151;
     public static final int diamond_leggings = 152;
     public static final int diamond_boots = 153;
+
+    //僵尸和骷髅还会穿的皮革、锁链甲
+    public static final int leather_helmet = 215;
+    public static final int leather_chestplate = 216;
+    public static final int leather_leggings = 217;
+    public static final int leather_boots = 218;
+
+    public static final int chainmail_helmet = 219;
+    public static final int chainmail_chestplate = 220;
+    public static final int chainmail_leggings = 221;
+    public static final int chainmail_boots = 222;
 
     //水的等级，越靠近源越小
     public int getWaterLevel(int x, int y, int z) {
@@ -418,6 +500,7 @@ public class GameMap implements java.io.Serializable {
     //给一格做随机更新
     private void tickCell(int x, int y, int layer, java.util.Random rand, boolean wetWeather) {
         int here = map[x][y][layer];
+        int height = map[0].length;
 
         //上面长着草、蕨不算被盖住
         boolean openAbove = y > 0
@@ -447,12 +530,12 @@ public class GameMap implements java.io.Serializable {
             return;
         }
 
-        //小麦：底下得是耕地，再按机会长一阶
-        if (here == WHEAT) {
+        //作物：底下得是耕地，再按机会长一阶
+        if (isCropBlock(here)) {
             int below = (y + 1 < map[0].length) ? map[x][y + 1][layer] : AIR;
 
             if (below != FARMLAND && below != FARMLAND_WET) {
-                destroyWheat(x, y, layer);
+                destroyCrop(x, y, layer);
                 return;
             }
 
@@ -485,9 +568,9 @@ public class GameMap implements java.io.Serializable {
                 } else {
                     map[x][y][layer] = DIRT;
 
-                    //耕地荒成泥土，上面种的麦子也跟着毁
-                    if (y > 0 && map[x][y - 1][layer] == WHEAT) {
-                        destroyWheat(x, y - 1, layer);
+                    //耕地荒成泥土，上面种的作物也跟着毁
+                    if (y > 0 && isCropBlock(map[x][y - 1][layer])) {
+                        destroyCrop(x, y - 1, layer);
                     }
                 }
             }
@@ -504,15 +587,21 @@ public class GameMap implements java.io.Serializable {
         if (here == GRASS_BLOCK && y > 0) {
             int above = map[x][y - 1][layer];
 
-            boolean covered = above != AIR && !isPlantBlock(above)
-                    && above != WATER && above != LAVA;
+            boolean covered = above != AIR && !isIncompleteCover(above);
 
             if (covered) map[x][y][layer] = DIRT;
         }
 
-        //火：雨天不蔓延，被雨抽中直接熄灭
-        if (here == FIRE) {
-            if (wetWeather) {
+        //火：雨天不蔓延，被雨抽中直接熄灭；下界岩/灵魂沙/灵魂土上的火不灭
+        if (here == FIRE || here == SOUL_FIRE) {
+            int support = y + 1 < height ? map[x][y + 1][layer] : AIR;
+
+            if ((support == SOUL_SAND || support == SOUL_SOIL) && here == FIRE) {
+                map[x][y][layer] = SOUL_FIRE;
+                here = SOUL_FIRE;
+            }
+
+            if (wetWeather && !isPersistentFireBase(support)) {
                 map[x][y][layer] = AIR;
                 lightDirty = true;
                 return;
@@ -522,9 +611,15 @@ public class GameMap implements java.io.Serializable {
             return;
         }
 
-        //火下面那一格被抽中：晴天可燃的就烧成灰，不可燃的只把火弄灭；雨天只把火浇灭
-        if (y > 0 && map[x][y - 1][layer] == FIRE) {
-            if (wetWeather) {
+        //火下面那一格被抽中：晴天可燃的就烧成灰，不可燃的会把火弄灭；雨天也会浇灭
+        if (y > 0 && isFireBlock(map[x][y - 1][layer])) {
+            if (isPersistentFireBase(here)) {
+                if ((here == SOUL_SAND || here == SOUL_SOIL)
+                        && map[x][y - 1][layer] == FIRE) {
+                    map[x][y - 1][layer] = SOUL_FIRE;
+                    lightDirty = true;
+                }
+            } else if (wetWeather) {
                 map[x][y - 1][layer] = AIR;
                 lightDirty = true;
             } else if (isBurnable(here)) {
@@ -565,7 +660,7 @@ public class GameMap implements java.io.Serializable {
                 if (!isBurnable(map[nx][ny][l])) continue;
                 if (ny <= 0 || map[nx][ny - 1][l] != AIR) continue;
 
-                map[nx][ny - 1][l] = FIRE;
+                map[nx][ny - 1][l] = fireForSupport(map[nx][ny][l]);
                 lightDirty = true;
             }
         }
@@ -584,10 +679,23 @@ public class GameMap implements java.io.Serializable {
             if (!isBurnable(map[x][y][l])) continue;
             if (y <= 0 || map[x][y - 1][l] != AIR) continue;
 
-            map[x][y - 1][l] = FIRE;
+            map[x][y - 1][l] = fireForSupport(map[x][y][l]);
             lightDirty = true;
         }
     }
+
+    public static int fireForSupport(int support) {
+        return support == SOUL_SAND || support == SOUL_SOIL ? SOUL_FIRE : FIRE;
+    }
+
+    private static boolean isFireBlock(int block) {
+        return block == FIRE || block == SOUL_FIRE;
+    }
+
+    private static boolean isPersistentFireBase(int block) {
+        return block == NETHERRACK || block == SOUL_SAND || block == SOUL_SOIL;
+    }
+
     //拿骨粉催树苗：45% 概率推进一阶，空间不够就白撒
     public boolean boneMealSapling(int x, int y, int layer, java.util.Random rand) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
@@ -909,9 +1017,9 @@ public class GameMap implements java.io.Serializable {
             return;
         }
 
-        //小麦被冲走，按阶段记掉落
-        if (block == WHEAT) {
-            destroyWheat(x, y, layer);
+        //作物被冲走，按种类和阶段记掉落
+        if (isCropBlock(block)) {
+            destroyCrop(x, y, layer);
             return;
         }
 
@@ -1118,6 +1226,7 @@ public class GameMap implements java.io.Serializable {
         return block == WOOD || block == BIRCH_WOOD
                 || block == PLANKS || block == BIRCH_PLANKS
                 || block == CRAFTING_TABLE
+                || block == OAK_TRAPDOOR || block == BIRCH_TRAPDOOR
                 || block == LEAVES || block == BIRCH_LEAVES;
     }
 
@@ -1150,20 +1259,39 @@ public class GameMap implements java.io.Serializable {
         return toolDurability(type) > 0;
     }
 
-    //四套护甲：138~153，每四件是一套，顺序头盔、胸甲、护腿、靴子
+    //六套护甲，每四件是一套，顺序头盔、胸甲、护腿、靴子
     public static boolean isArmor(int type) {
-        return type >= copper_helmet && type <= diamond_boots;
+        return (type >= copper_helmet && type <= diamond_boots)
+                || (type >= leather_helmet && type <= leather_boots)
+                || (type >= chainmail_helmet && type <= chainmail_boots);
     }
 
     public static int armorSlotOf(int type) {
         if (!isArmor(type)) return -1;
-        return (type - copper_helmet) % 4;
+        if (type >= copper_helmet && type <= diamond_boots) return (type - copper_helmet) % 4;
+        if (type >= leather_helmet && type <= leather_boots) return (type - leather_helmet) % 4;
+        return (type - chainmail_helmet) % 4;
     }
 
-    //护甲材料：0 铜、1 铁、2 金、3 钻石
+    //护甲材料：0 铜、1 铁、2 金、3 钻石、4 皮革、5 锁链
     public static int armorMaterialOf(int type) {
         if (!isArmor(type)) return -1;
-        return (type - copper_helmet) / 4;
+        if (type >= copper_helmet && type <= diamond_boots) return (type - copper_helmet) / 4;
+        if (type >= leather_helmet && type <= leather_boots) return 4;
+        return 5;
+    }
+
+    //按材料序号和部位取护甲物品，怪物刷装备时用
+    public static int armorPiece(int material, int slot) {
+        switch (material) {
+            case 0: return copper_helmet + slot;
+            case 1: return iron_helmet + slot;
+            case 2: return gold_helmet + slot;
+            case 3: return diamond_helmet + slot;
+            case 4: return leather_helmet + slot;
+            case 5: return chainmail_helmet + slot;
+            default: return AIR;
+        }
     }
 
     //26.3 的护甲防御点数，顺序头盔、胸甲、护腿、靴子
@@ -1173,7 +1301,9 @@ public class GameMap implements java.io.Serializable {
                 {2, 4, 3, 1},     //铜
                 {2, 6, 5, 2},     //铁
                 {2, 5, 3, 1},     //金
-                {3, 8, 6, 3}      //钻石
+                {3, 8, 6, 3},     //钻石
+                {1, 3, 2, 1},     //皮革
+                {2, 5, 4, 1}      //锁链
         };
         return defense[armorMaterialOf(type)][armorSlotOf(type)];
     }
@@ -1193,15 +1323,18 @@ public class GameMap implements java.io.Serializable {
         //护甲耐久：材料基数 × 部位系数（26.3）
         if (isArmor(type)) {
             int mat = armorMaterialOf(type);
-            int material = mat == 0 ? 11 : (mat == 1 ? 15 : (mat == 2 ? 7 : 33));
+            int[] materials = {11, 15, 7, 33, 5, 15};
             int slot = armorSlotOf(type);
             int unit = slot == 0 ? 11 : (slot == 1 ? 16 : (slot == 2 ? 15 : 13));
-            return material * unit;
+            return materials[mat] * unit;
         }
 
         return toolDurability(type);
     }
 
+
+    //只给后台存档快照用，不走地形生成
+    private GameMap() {}
 
     public GameMap(int mapWidth, int mapHeigh) {
         this(mapWidth, mapHeigh, null);
@@ -1209,11 +1342,21 @@ public class GameMap implements java.io.Serializable {
 
     //progress 是生成进度回调，后台线程生成时用来更新进度界面
     public GameMap(int mapWidth, int mapHeigh, BiConsumer<Integer, String> progress) {
-        report(progress, 2, "正在铺地形...");
+        this(mapWidth, mapHeigh, progress, false);
+    }
+
+    public GameMap(int mapWidth, int mapHeigh, BiConsumer<Integer, String> progress, boolean nether) {
+        report(progress, 2, nether ? "正在铺下界地形..." : "正在铺地形...");
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
         light = new int[mapWidth][mapHeigh];
+        this.nether = nether;
+
+        if (nether) {
+            generateNether(progress);
+            return;
+        }
 
         //地表高度随机游走，走偏了就夹回中间
         surfaceHig = new int[mapWidth];
@@ -1347,6 +1490,669 @@ public class GameMap implements java.io.Serializable {
         report(progress, 100, "地形生成完成");
     }
 
+    //=====下界荒地生成=====
+    //下界没有天空，地形是洞顶+地面+中间空腔；layers 按同一张底图做垂直错位
+    private void generateNether(BiConsumer<Integer, String> progress) {
+        int width = map.length;
+        int height = map[0].length;
+
+        //高度 128 时：岩浆海在游戏坐标 96（对应原版 Y=31）
+        int lavaY = height - 32;
+        int bedrockBottom = height - 6;   //122
+        int bedrockTop = 5;               //顶部 0~5 层基岩
+
+        skyLight = 0;
+
+        long seed = new Random().nextLong();
+        Random rand = new Random(seed ^ 0x5DEECE66DL);
+
+        double[] ceilBase = new double[width];
+        double[] floorBase = new double[width];
+        boolean[] land = new boolean[width];
+        surfaceHig = new int[width];
+
+        report(progress, 7, "正在雕刻下界洞顶...");
+
+        //有些地方整段没有陆地，只剩洞顶和岩浆海
+        for (int x = 0; x < width; x++) {
+            double landNoise = Noise.fbm1D(x * 0.008, seed + 900, 3)
+                    + (Noise.fbm1D(x * 0.065, seed + 901, 2) - 0.5) * 0.18;
+            boolean hasLand = landNoise > 0.47;
+            land[x] = hasLand;
+
+            //天花板：高频率锯齿 + 往下垂的钟乳石
+            double c = 8 + Noise.fbm1D(x * 0.040, seed + 101, 4) * 32;
+            double down = Noise.fbm1D(x * 0.130, seed + 102, 3);
+            c += Math.max(0, down - 0.54) * 70;
+            if (c < 6) c = 6;
+            if (c > height - 54) c = height - 54;
+
+            //地面：没有陆地的列直接不生成地面
+            double f = height;
+            if (hasLand) {
+                f = 70 + Noise.fbm1D(x * 0.035, seed + 202, 4) * 46;
+
+                //从地面往上长的尖柱
+                double up = Noise.fbm1D(x * 0.160, seed + 203, 3);
+                f -= Math.max(0, up - 0.54) * 70;
+
+                if (f < c + 8) f = c + 8;
+                if (f > height - 8) f = height - 8;
+            }
+
+            ceilBase[x] = c;
+            floorBase[x] = f;
+        }
+
+        //先生成一张基础地形，再按层做垂直错位
+        int[][] base = new int[width][height];
+
+        for (int x = 0; x < width; x++) {
+            int c = (int) ceilBase[x];
+            int f = (int) floorBase[x];
+            int blobBottom = Math.min(f - 2, lavaY - 2);
+
+            for (int y = 0; y < height; y++) {
+                if (y < c || (land[x] && y >= f)) base[x][y] = NETHERRACK;
+            }
+
+            //主空腔里塞扭曲的岩块和竖着的石柱，不要把洞做成两条平线
+            for (int y = c + 3; y < blobBottom; y++) {
+                double blob = Noise.fbm2D(x * 0.110, y * 0.130, seed + 303, 4);
+                double pillar = Noise.fbm2D(x * 0.155, y * 0.045, seed + 304, 3);
+                if (blob > 0.70 || pillar > 0.74) base[x][y] = NETHERRACK;
+            }
+        }
+
+        //浮空岛：在离地面和洞顶都有距离的空中塞几块大石头
+        int islands = Math.max(14, width / 40);
+        for (int i = 0; i < islands; i++) {
+            int x = rand.nextInt(width);
+            int f = (int) floorBase[x];
+            int topLimit = (int) ceilBase[x] + 6;
+            int bottomLimit = Math.min(land[x] ? f - 6 : height, lavaY - 4);
+
+            int radiusX = 5 + rand.nextInt(12);
+            int radiusY = 3 + rand.nextInt(5);
+            if (bottomLimit - topLimit < radiusY * 2 + 4) continue;
+
+            int centerY = topLimit + radiusY
+                    + rand.nextInt(bottomLimit - topLimit - radiusY * 2);
+            int[] islandBottom = new int[radiusX * 2 + 1];
+            java.util.Arrays.fill(islandBottom, -1);
+
+            for (int dx = -radiusX; dx <= radiusX; dx++) {
+                for (int dy = -radiusY; dy <= radiusY; dy++) {
+                    int xx = x + dx;
+                    int yy = centerY + dy;
+                    if (xx < 0 || xx >= width || yy < 0 || yy >= height) continue;
+
+                    double nx = dx / (double) radiusX;
+                    double ny = dy / (double) radiusY;
+                    double edge = 1.0 + (Noise.fbm2D(xx * 0.20, yy * 0.20,
+                            seed + 305, 2) - 0.5) * 0.45;
+                    if (nx * nx + ny * ny <= edge) {
+                        base[xx][yy] = NETHERRACK;
+                        islandBottom[dx + radiusX] = Math.max(islandBottom[dx + radiusX], yy);
+                    }
+                }
+            }
+
+            //浮空岛底部挂几根萤石
+            for (int dx = -radiusX; dx <= radiusX; dx++) {
+                int bottom = islandBottom[dx + radiusX];
+                if (bottom < 0 || rand.nextDouble() > 0.42) continue;
+
+                int xx = x + dx;
+                int gy = bottom + 1;
+                if (xx < 0 || xx >= width || gy < 0 || gy >= height) continue;
+                if (base[xx][gy] != AIR) continue;
+
+                base[xx][gy] = GLOWSTONE;
+                if (rand.nextDouble() < 0.32 && gy + 1 < height && base[xx][gy + 1] == AIR) {
+                    base[xx][gy + 1] = GLOWSTONE;
+                }
+            }
+        }
+
+        //每列每层随机错开 1~2 格；layer3 沿用主地形，再整体往上抬 5~6 格
+        int[] shift0 = new int[width];
+        int[] shift1 = new int[width];
+        int[] shift2 = new int[width];
+        int[] shift3 = new int[width];
+        for (int x = 0; x < width; x++) {
+            shift0[x] = 1 + rand.nextInt(2);
+            shift1[x] = 1 + rand.nextInt(2);
+            shift2[x] = 1 + rand.nextInt(2);
+            shift3[x] = shift0[x] - (5 + rand.nextInt(2));
+        }
+
+        int[][] shifts = {shift0, shift1, shift2, shift3};
+        for (int layer = 0; layer < 4; layer++) {
+            int[] shift = shifts[layer];
+
+            for (int x = 0; x < width; x++) {
+                int dy = shift[x];
+
+                for (int y = 0; y < height; y++) {
+                    int block = base[x][y];
+                    if (block == AIR) continue;
+
+                    int targetY = y + dy;
+                    if (targetY >= 0 && targetY < height) map[x][targetY][layer] = block;
+                }
+            }
+        }
+
+        //每层天然陆地的实际地面高度（含贴在岸边的岩块），后面用它做海岸台阶
+        int[][] floorByLayer = new int[4][width];
+        for (int layer = 0; layer < 4; layer++) {
+            for (int x = 0; x < width; x++) {
+                if (!land[x]) {
+                    floorByLayer[layer][x] = -1;
+                    continue;
+                }
+
+                int yy = height - 1;
+                while (yy >= 0 && map[x][yy][layer] == AIR) yy--;
+                while (yy >= 0 && map[x][yy][layer] != AIR) yy--;
+                int top = yy + 1;
+                floorByLayer[layer][x] = top < height
+                        ? top : (int) floorBase[x] + shifts[layer][x];
+            }
+        }
+
+        //主层和两个背景层：岩浆海岸按每列4~6格往下落，不要直接断崖
+        for (int layer = 0; layer <= 2; layer++) {
+            addNetherCoastFloors(layer, land, floorByLayer[layer], lavaY, rand,
+                    4, 6, 0, false, lavaY + 6);
+        }
+
+        //layer3：岩浆湖位置也补上地面，按每列2~4格下降，最多比岸边低8格
+        addNetherCoastFloors(3, land, floorByLayer[3], lavaY, rand,
+                2, 4, 8, true, Integer.MAX_VALUE);
+
+        //layer0 错位后的地面和洞顶，后面的特征都按它来放
+        int[] floor0 = new int[width];
+        int[] ceil0 = new int[width];
+        for (int x = 0; x < width; x++) {
+            floor0[x] = land[x] ? (int) floorBase[x] + shift0[x] : height;
+            ceil0[x] = (int) ceilBase[x] + shift0[x];
+
+            if (floor0[x] < 0) floor0[x] = 0;
+            if (floor0[x] > height) floor0[x] = height;
+            if (ceil0[x] < 0) ceil0[x] = 0;
+            if (ceil0[x] >= height) ceil0[x] = height - 1;
+            surfaceHig[x] = floor0[x];
+        }
+
+        report(progress, 48, "正在埋下界矿石...");
+
+        //石英多，金矿少；不做古旧残骸
+        int quartzBlobs = Math.max(8, width / 7);
+        for (int i = 0; i < quartzBlobs; i++) {
+            placeNetherOre(QUARTZ, rand, 3 + rand.nextInt(4), 3);
+        }
+
+        int goldBlobs = Math.max(3, width / 22);
+        for (int i = 0; i < goldBlobs; i++) {
+            placeNetherOre(NETHER_GOLD_ORE, rand, 2 + rand.nextInt(3), 2);
+        }
+
+        //岩浆海：游戏坐标 96 以下，主层里的空气全部填成岩浆源
+        report(progress, 58, "正在倒岩浆海...");
+        for (int x = 0; x < width; x++) {
+            for (int y = lavaY; y < height; y++) {
+                if (map[x][y][0] == AIR) {
+                    map[x][y][0] = LAVA;
+                    waterLevel[x][y][0] = 0;
+                }
+            }
+        }
+
+        report(progress, 68, "正在铺下界地表...");
+
+        //下界荒地的地表细节：岩浆块、火、萤石，以及岩浆海边的灵魂沙和沙砾
+        for (int x = 0; x < width; x++) {
+            int f = floor0[x];
+            boolean ground = land[x] && f > bedrockTop + 2 && f < bedrockBottom - 2
+                    && map[x][f][0] == NETHERRACK;
+
+            if (ground) {
+                int mcSurface = height - 1 - f;
+
+                //灵魂沙：下界荒地岩浆海边的四格深表层
+                if (mcSurface >= 30 && mcSurface <= 35
+                        && Noise.fbm1D(x * 0.060, seed + 700, 2) > 0.50) {
+                    for (int k = 0; k < 4 && f + k < height; k++) {
+                        if (map[x][f + k][0] == NETHERRACK) {
+                            map[x][f + k][0] = SOUL_SAND;
+                        }
+                    }
+                } else if (mcSurface >= 32 && mcSurface <= 34
+                        && Noise.fbm1D(x * 0.070, seed + 701, 2) > 0.56) {
+                    //沙砾：荒地岩浆海边的一格薄层
+                    map[x][f][0] = GRAVEL;
+                }
+
+                //岩浆块成片铺在地面
+                if (map[x][f][0] == NETHERRACK) {
+                    double magmaNoise = Noise.fbm2D(x * 0.055, f * 0.085, seed + 602, 2);
+                    if (magmaNoise > 0.64) map[x][f][0] = MAGMA_BLOCK;
+                }
+
+                //随机点火：下界岩上火，灵魂沙/灵魂土上直接长灵魂火
+                int fireBase = map[x][f][0];
+                if (f > 1 && map[x][f - 1][0] == AIR
+                        && (fireBase == NETHERRACK || fireBase == SOUL_SAND
+                        || fireBase == SOUL_SOIL)) {
+                    double fireChance = (fireBase == SOUL_SAND || fireBase == SOUL_SOIL)
+                            ? 0.060 : 0.030;
+                    if (rand.nextDouble() < fireChance) {
+                        map[x][f - 1][0] = fireForSupport(fireBase);
+                    }
+                }
+            }
+
+            //洞顶挂萤石
+            if (rand.nextDouble() < 0.050) {
+                int gy = ceil0[x];
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = 0; dy <= 2; dy++) {
+                        int xx = x + dx;
+                        int yy = gy + dy;
+                        if (xx < 0 || xx >= width || yy < 0 || yy >= height) continue;
+                        if (map[xx][yy][0] == AIR || map[xx][yy][0] == NETHERRACK) {
+                            if (rand.nextDouble() < 0.75) map[xx][yy][0] = GLOWSTONE;
+                        }
+                    }
+                }
+            }
+        }
+
+        //下界岩内部的隐藏岩浆袋
+        int lavaPockets = Math.max(6, width / 55);
+        for (int i = 0; i < lavaPockets; i++) {
+            int x = rand.nextInt(width);
+            int y = bedrockTop + 8 + rand.nextInt(Math.max(1, height - bedrockTop - 20));
+
+            for (int k = 0; k < 2 + rand.nextInt(3); k++) {
+                int xx = x + rand.nextInt(3) - 1;
+                int yy = y + rand.nextInt(3) - 1;
+                if (xx < 0 || xx >= width || yy < 0 || yy >= height) continue;
+                if (map[xx][yy][0] == NETHERRACK) {
+                    map[xx][yy][0] = LAVA;
+                    waterLevel[xx][yy][0] = 0;
+                }
+            }
+        }
+
+        report(progress, 82, "正在准备出生点...");
+
+        //出生点：优先找离中心最近的天然陆地，没有才搭一小块平台
+        int spawnX = -1;
+        int center = width / 2;
+        for (int d = 0; d <= width / 2 && spawnX < 0; d++) {
+            for (int side = 0; side < 2; side++) {
+                int x = side == 0 ? center - d : center + d;
+                if (x < 0 || x >= width) continue;
+
+                int f = floor0[x];
+                if (x > 0 && x + 1 < width && land[x - 1] && land[x + 1]
+                        && f < lavaY - 2 && f > bedrockTop + 8
+                        && map[x][f][0] == NETHERRACK
+                        && map[x][f - 1][0] == AIR) {
+                    spawnX = x;
+                    break;
+                }
+            }
+        }
+
+        boolean naturalLand = spawnX >= 0;
+        int spawnY;
+        if (naturalLand) {
+            spawnY = floor0[spawnX];
+            netherSpawnX = spawnX;
+        } else {
+            spawnX = center;
+            spawnY = lavaY - 8;
+            netherSpawnX = spawnX;
+        }
+
+        spawnY = Math.max(spawnY, bedrockTop + 8);
+
+        if (naturalLand) {
+            //天然陆地：清一小块头顶，留个能站人的地方
+            for (int x = Math.max(0, spawnX - 2); x <= Math.min(width - 1, spawnX + 2); x++) {
+                for (int y = Math.max(0, spawnY - 4); y < spawnY; y++) {
+                    map[x][y][0] = AIR;
+                }
+                map[x][spawnY][0] = NETHERRACK;
+                surfaceHig[x] = spawnY;
+            }
+        } else {
+            for (int x = Math.max(0, spawnX - 4); x <= Math.min(width - 1, spawnX + 4); x++) {
+                for (int y = Math.max(0, spawnY - 5); y < spawnY; y++) {
+                    map[x][y][0] = AIR;
+                }
+                for (int y = spawnY; y <= spawnY + 3 && y < height; y++) {
+                    map[x][y][0] = NETHERRACK;
+                }
+                surfaceHig[x] = spawnY;
+            }
+        }
+
+        report(progress, 90, "正在搭下界堡垒...");
+        generateNetherFortress(width, height, spawnX, spawnY, rand);
+
+        //顶部和底部基岩补在主层和两个背景层；layer3 保留自己的错位地形
+        for (int x = 0; x < width; x++) {
+            for (int layer = 0; layer <= 2; layer++) {
+                for (int y = 0; y <= bedrockTop; y++) {
+                    map[x][y][layer] = BEDROCK;
+                }
+                for (int y = bedrockBottom; y < height; y++) {
+                    map[x][y][layer] = BEDROCK;
+                }
+            }
+        }
+
+        report(progress, 100, "下界地形生成完成");
+    }
+
+    //岩浆海岸的台阶：靠近陆地的无陆地区域，按列往下落。
+    //fillWholeLake=true 时整片湖都补地面（layer3 用），否则只补到接近岩浆面的岸边。
+    private void addNetherCoastFloors(int layer, boolean[] land, int[] landFloor,
+                                      int lavaY, Random rand, int stepMin, int stepMax,
+                                      int maxDrop, boolean fillWholeLake, int maxFillY) {
+        int width = map.length;
+        int x = 0;
+
+        while (x < width) {
+            if (land[x]) {
+                x++;
+                continue;
+            }
+
+            int a = x;
+            while (x < width && !land[x]) x++;
+            int b = x - 1;
+            int leftShore = (a > 0 && land[a - 1]) ? a - 1 : -1;
+            int rightShore = (b + 1 < width && land[b + 1]) ? b + 1 : -1;
+            int n = b - a + 1;
+            int[] target = new int[n];
+            java.util.Arrays.fill(target, Integer.MAX_VALUE);
+
+            if (leftShore >= 0) {
+                int f = landFloor[leftShore];
+                int cap = maxDrop > 0 ? landFloor[leftShore] + maxDrop : Integer.MAX_VALUE;
+                for (int xx = a; xx <= b; xx++) {
+                    f += stepMin + rand.nextInt(stepMax - stepMin + 1);
+                    if (maxDrop > 0 && f > cap) f = cap;
+                    target[xx - a] = Math.min(target[xx - a], f);
+                }
+            }
+
+            if (rightShore >= 0) {
+                int f = landFloor[rightShore];
+                int cap = maxDrop > 0 ? landFloor[rightShore] + maxDrop : Integer.MAX_VALUE;
+                for (int xx = b; xx >= a; xx--) {
+                    f += stepMin + rand.nextInt(stepMax - stepMin + 1);
+                    if (maxDrop > 0 && f > cap) f = cap;
+                    target[xx - a] = Math.min(target[xx - a], f);
+                }
+            }
+
+            if (leftShore < 0 && rightShore < 0) {
+                if (!fillWholeLake) continue;
+                for (int xx = a; xx <= b; xx++) {
+                    target[xx - a] = lavaY + (maxDrop > 0 ? maxDrop : 8);
+                }
+            }
+
+            for (int xx = a; xx <= b; xx++) {
+                int f = target[xx - a];
+                if (f == Integer.MAX_VALUE) continue;
+                if (!fillWholeLake && f > maxFillY) continue;
+                fillNetherFloor(xx, layer, f);
+            }
+        }
+    }
+
+    private void fillNetherFloor(int x, int layer, int top) {
+        int height = map[0].length;
+        if (top < 0) top = 0;
+        if (top >= height) return;
+
+        //从目标高度一直铺到底，把湖底原有的浮空碎块也压成平缓的湖床
+        for (int y = top; y < height; y++) {
+            map[x][y][layer] = NETHERRACK;
+        }
+
+        //湖床上方如果粘着原来的浮空岩块，削到第一格空气为止，避免岸边高度乱跳
+        for (int y = top - 1; y >= 0 && map[x][y][layer] != AIR; y--) {
+            map[x][y][layer] = AIR;
+        }
+    }
+
+    //下界堡垒：起点在出生点上方，只向左右长；斜桥、转弯、楼梯和疣房都先不做
+    private void generateNetherFortress(int width, int height, int spawnX, int spawnY, Random rand) {
+        int deckY = spawnY - 8;
+        if (deckY < 12) deckY = 12;
+        if (deckY > height - 14) deckY = height - 14;
+
+        int leftBridge = 2 + rand.nextInt(3);
+        int leftCorridor = 1 + rand.nextInt(3);
+        int rightBridge = 2 + rand.nextInt(3);
+        int rightCorridor = 1 + rand.nextInt(3);
+
+        //中心段两侧各接一段直桥，再往里分别是内部走廊，最后是刷怪笼平台
+        int leftBridgeStart = spawnX - 3 - leftBridge * 5 + 1;
+        int leftCorridorStart = leftBridgeStart - leftCorridor * 5;
+        int leftSpawnerStart = leftCorridorStart - 7;
+
+        int rightBridgeStart = spawnX + 3;
+        int rightCorridorStart = rightBridgeStart + rightBridge * 5;
+        int rightSpawnerStart = rightCorridorStart + rightCorridor * 5;
+
+        netherFortressMinX = leftSpawnerStart;
+        netherFortressMaxX = rightSpawnerStart + 6;
+        netherFortressDeckY = deckY;
+
+        buildFortressBridgeSegment(spawnX - 2, 5, deckY);
+
+        boolean[] leftChests = fortressChestPlan(leftCorridor, rand);
+        for (int i = 0; i < leftCorridor; i++) {
+            buildFortressCorridorSegment(leftCorridorStart + i * 5, 5, deckY,
+                    leftChests[i], rand);
+        }
+        for (int i = 0; i < leftBridge; i++) {
+            buildFortressBridgeSegment(leftBridgeStart + i * 5, 5, deckY);
+        }
+        buildFortressSpawnerArea(leftSpawnerStart, 7, deckY);
+
+        for (int i = 0; i < rightBridge; i++) {
+            buildFortressBridgeSegment(rightBridgeStart + i * 5, 5, deckY);
+        }
+        boolean[] rightChests = fortressChestPlan(rightCorridor, rand);
+        for (int i = 0; i < rightCorridor; i++) {
+            buildFortressCorridorSegment(rightCorridorStart + i * 5, 5, deckY,
+                    rightChests[i], rand);
+        }
+        buildFortressSpawnerArea(rightSpawnerStart, 7, deckY);
+    }
+
+    private boolean[] fortressChestPlan(int segments, Random rand) {
+        boolean[] plan = new boolean[segments];
+        boolean any = false;
+
+        for (int i = 0; i < segments; i++) {
+            plan[i] = rand.nextDouble() < 0.34;
+            any |= plan[i];
+        }
+        if (!any) plan[rand.nextInt(segments)] = true;
+        return plan;
+    }
+
+    //外部直桥：0层地面，4层和第1层围栏；桥墩只放第1层
+    private void buildFortressBridgeSegment(int startX, int length, int deckY) {
+        int width = map.length;
+        int height = map[0].length;
+
+        for (int x = startX; x < startX + length; x++) {
+            if (x < 0 || x >= width) continue;
+
+            if (deckY >= 0 && deckY < height) map[x][deckY][0] = NETHER_BRICKS;
+
+            for (int y = deckY - 1; y >= deckY - 4; y--) {
+                if (y < 0 || y >= height) continue;
+                map[x][y][0] = AIR;
+                map[x][y][OUTER_LAYER] = AIR;
+                map[x][y][1] = AIR;
+            }
+
+            int fenceY = deckY - 1;
+            if (fenceY >= 0 && fenceY < height) {
+                map[x][fenceY][OUTER_LAYER] = NETHER_BRICK_FENCE;
+                map[x][fenceY][1] = NETHER_BRICK_FENCE;
+            }
+        }
+
+        placeFortressPier(startX + length / 2, deckY);
+    }
+
+    //内部小走廊：有天花板；4层和第1层是墙，墙上留窗格放围栏；宝箱放0层走廊地面
+    private void buildFortressCorridorSegment(int startX, int length, int deckY,
+                                              boolean chest, Random rand) {
+        int width = map.length;
+        int height = map[0].length;
+
+        for (int x = startX; x < startX + length; x++) {
+            if (x < 0 || x >= width) continue;
+
+            if (deckY >= 0 && deckY < height) {
+                map[x][deckY][0] = NETHER_BRICKS;
+                //内部地面也加一层，宝箱放在这层
+                map[x][deckY][1] = NETHER_BRICKS;
+            }
+            if (deckY - 5 >= 0 && deckY - 5 < height) {
+                map[x][deckY - 5][0] = NETHER_BRICKS;
+            }
+
+            for (int y = deckY - 1; y >= deckY - 4; y--) {
+                if (y < 0 || y >= height) continue;
+                map[x][y][0] = AIR;
+                map[x][y][1] = AIR;
+                //内墙在第二层，外墙(覆盖层)在第四层
+                map[x][y][2] = NETHER_BRICKS;
+                map[x][y][OUTER_LAYER] = NETHER_BRICKS;
+            }
+        }
+
+        int windowX = startX + 2;
+        if (windowX >= 0 && windowX < width) {
+            int windowY = deckY - 2;
+            if (windowY >= 0 && windowY < height) {
+                map[windowX][windowY][2] = NETHER_BRICK_FENCE;
+                map[windowX][windowY][OUTER_LAYER] = NETHER_BRICK_FENCE;
+            }
+        }
+
+        if (chest) {
+            int chestX = startX + 2;
+            int chestY = deckY - 1;
+            if (chestX >= 0 && chestX < width && chestY >= 0 && chestY < height) {
+                map[chestX][chestY][1] = CHEST;
+                if (fortressChests == null) fortressChests = new java.util.HashSet<>();
+                fortressChests.add(fortressChestKey(chestX, chestY));
+                //正面墙保持完整，玩家走进来、覆盖层变透明后才能看到箱子
+            }
+        }
+
+        placeFortressPier(startX + 2, deckY);
+    }
+
+    //刷怪笼平台：平台和刷怪笼在1层，围栏在2层，不占0层
+    private void buildFortressSpawnerArea(int startX, int length, int deckY) {
+        int width = map.length;
+        int height = map[0].length;
+
+        for (int x = startX; x < startX + length; x++) {
+            if (x < 0 || x >= width) continue;
+
+            for (int y = deckY; y >= deckY - 4; y--) {
+                if (y < 0 || y >= height) continue;
+                map[x][y][0] = AIR;
+                map[x][y][OUTER_LAYER] = AIR;
+                if (y < deckY) {
+                    map[x][y][1] = AIR;
+                    map[x][y][2] = AIR;
+                }
+            }
+
+            if (deckY >= 0 && deckY < height) {
+                //0层给玩家走，1层保留平台和刷怪笼
+                map[x][deckY][0] = NETHER_BRICKS;
+                map[x][deckY][1] = NETHER_BRICKS;
+            }
+            int fenceY = deckY - 1;
+            if (fenceY >= 0 && fenceY < height) {
+                map[x][fenceY][1] = AIR;
+                map[x][fenceY][2] = NETHER_BRICK_FENCE;
+                //覆盖层也补一圈栏杆
+                map[x][fenceY][OUTER_LAYER] = NETHER_BRICK_FENCE;
+            }
+        }
+
+        int center = startX + length / 2;
+        int spawnerY = deckY - 1;
+        if (center >= 0 && center < width && spawnerY >= 0 && spawnerY < height) {
+            map[center][spawnerY][1] = SPAWNER;
+        }
+
+        placeFortressPier(center, deckY);
+    }
+
+    //支撑桥墩、走廊和刷怪笼平台都只落在第1层，不挡0层玩家
+    private void placeFortressPier(int x, int deckY) {
+        int width = map.length;
+        int height = map[0].length;
+        if (x < 0 || x >= width) return;
+
+        int ground = deckY + 1;
+        while (ground < height) {
+            int block = map[x][ground][0];
+            if (block != AIR && block != LAVA && block != WATER
+                    && block != FIRE && block != SOUL_FIRE) {
+                break;
+            }
+            ground++;
+        }
+        if (ground >= height) ground = height - 1;
+
+        for (int y = deckY + 1; y <= ground && y < height; y++) {
+            map[x][y][1] = NETHER_BRICKS;
+        }
+    }
+
+    //下界矿石团：只替换下界岩
+    private void placeNetherOre(int ore, Random rand, int size, int maxLayer) {
+        int width = map.length;
+        int height = map[0].length;
+
+        int cx = rand.nextInt(width);
+        int cy = 12 + rand.nextInt(Math.max(1, height - 24));
+        int layer = rand.nextInt(Math.max(1, maxLayer));
+
+        for (int i = 0; i < size; i++) {
+            int x = cx + rand.nextInt(5) - 2;
+            int y = cy + rand.nextInt(5) - 2;
+
+            if (x < 0 || x >= width || y < 0 || y >= height) continue;
+            if (map[x][y][layer] == NETHERRACK) map[x][y][layer] = ore;
+        }
+    }
+
     private static void report(BiConsumer<Integer, String> progress, int percent, String message) {
         if (progress != null) progress.accept(percent, message);
     }
@@ -1412,21 +2218,22 @@ public class GameMap implements java.io.Serializable {
         return deepslateTop != null && x >= 0 && x < map.length && y >= deepslateTop[x];
     }
 
-    //麦子被外因毁掉，记下坐标和阶段，交给外面掉落
-    private void destroyWheat(int x, int y, int layer) {
+    //作物被外因毁掉，记下坐标、种类和阶段，交给外面掉落
+    private void destroyCrop(int x, int y, int layer) {
         long key = leafKey(x, y, layer);
         int stage = cropStage.getOrDefault(key, 0);
+        int cropType = map[x][y][layer];
 
         map[x][y][layer] = AIR;
         cropStage.remove(key);
 
-        washedItems.add(new int[]{x, y, WHEAT, stage});
+        washedItems.add(new int[]{x, y, cropType, stage});
     }
 
-    //骨粉催小麦：一次推进两到四阶
-    public boolean boneMealWheat(int x, int y, int layer, java.util.Random rand) {
+    //骨粉催作物：一次推进两到四阶
+    public boolean boneMealCrop(int x, int y, int layer, java.util.Random rand) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
-        if (map[x][y][layer] != WHEAT) return false;
+        if (!isCropBlock(map[x][y][layer])) return false;
 
         long key = leafKey(x, y, layer);
         int stage = cropStage.getOrDefault(key, 0);
@@ -1441,21 +2248,35 @@ public class GameMap implements java.io.Serializable {
         return true;
     }
 
-    //种小麦：记下阶段从零开始
-    public void plantWheat(int x, int y, int layer) {
-        map[x][y][layer] = WHEAT;
+    //种作物：记下阶段从零开始
+    public void plantCrop(int x, int y, int layer, int cropType) {
+        map[x][y][layer] = cropType;
         cropStage.put(leafKey(x, y, layer), 0);
     }
 
+    //小麦、胡萝卜、马铃薯都是作物
+    public static boolean isCropBlock(int block) {
+        return block == WHEAT || block == CARROT_CROP || block == POTATO_CROP;
+    }
+
     //这几种是草和蕨
-    private boolean isPlantBlock(int block) {
+    private static boolean isPlantBlock(int block) {
         return block == SHORT_GRASS || block == TALL_GRASS
                 || block == FERN || block == LARGE_FERN;
     }
 
     //这几种是花
-    private boolean isFlowerBlock(int block) {
+    private static boolean isFlowerBlock(int block) {
         return block >= DANDELION && block <= LILY_OF_THE_VALLEY;
+    }
+
+    //这些方块没占满一整格，不该算把下面的草块压死
+    private static boolean isIncompleteCover(int block) {
+        if (block == AIR || block == WATER || block == LAVA) return true;
+        if (block == TORCH || block == FIRE || block == SOUL_FIRE || block == NETHER_PORTAL) return true;
+        if (block == SAPLING_BLOCK || block == BIRCH_SAPLING_BLOCK) return true;
+        if (isCropBlock(block) || isPlantBlock(block) || isFlowerBlock(block)) return true;
+        return isTrapdoorBlock(block);
     }
 
     //草和蕨底下没土了就清掉，挖湖之后要跑一遍
@@ -1597,97 +2418,164 @@ public class GameMap implements java.io.Serializable {
         }
     }
 
-    //按深度往石头里撒矿脉：先挑种子点，再在周围长一小团
+    //=====矿脉生成=====
+    //按原版的思路：每个 16 列为一段，每种矿按配置做几次尝试，每次生成一个紧凑矿团。
+    //这是 2.5D 世界，矿团随机落在前/中/后三层，保持 50% / 40% / 10% 的层次感。
+    private static final int ORE_SEGMENT_WIDTH = 16;
+
+    private static final class OrePass {
+        final int ore;
+        final int attempts;
+        final int size;
+        final int minDepth;
+        final int maxDepth;
+        final boolean triangle;
+        final double airDiscard;
+
+        OrePass(int ore, int attempts, int size, int minDepth, int maxDepth,
+                boolean triangle, double airDiscard) {
+            this.ore = ore;
+            this.attempts = attempts;
+            this.size = size;
+            this.minDepth = minDepth;
+            this.maxDepth = maxDepth;
+            this.triangle = triangle;
+            this.airDiscard = airDiscard;
+        }
+    }
+
+    //大小比原版 3D 略微缩一点，次数也按 2.5D 的可见面积调过
+    private static final OrePass[] ORE_PASSES = {
+            new OrePass(COAL_ORE, 12, 12, 8, 58, true, 0.5),
+
+            new OrePass(COPPER_ORE, 10, 8, 18, 105, true, 0.0),
+
+            new OrePass(IRON_ORE, 7, 5, 15, 95, false, 0.0),
+            new OrePass(IRON_ORE, 7, 8, 35, 150, true, 0.0),
+
+            new OrePass(GOLD_ORE, 4, 6, 70, 180, true, 0.5),
+
+            new OrePass(DIAMOND_ORE, 2, 4, 100, 220, true, 0.5),
+            new OrePass(DIAMOND_ORE, 1, 6, 120, 220, true, 0.7)
+    };
+
     private void generateOres(Random rand) {
         int height = map[0].length;
 
-        for (int x = 0; x < map.length; x++) {
-            int surface = surfaceHig[x];
+        for (int startX = 0; startX < map.length; startX += ORE_SEGMENT_WIDTH) {
+            int endX = Math.min(startX + ORE_SEGMENT_WIDTH, map.length);
+            int segmentWidth = endX - startX;
 
-            for (int y = surface + 3; y < height; y++) {
-                int depth = y - surface;
+            for (OrePass pass : ORE_PASSES) {
+                for (int attempt = 0; attempt < pass.attempts; attempt++) {
+                    int x = startX + rand.nextInt(segmentWidth);
+                    int surface = surfaceHig[x];
+                    int available = height - 1 - surface;
 
-                //三层都撒，越靠后的层越少
-                for (int layer = 0; layer < 3; layer++) {
-                    int here = map[x][y][layer];
-                    if (here != STONE && here != DEEPSLATE) continue;
+                    //这一列下面没有足够深度，就跳过这次
+                    if (available < pass.minDepth) continue;
 
-                    double roll = rand.nextDouble();
+                    int hi = Math.min(pass.maxDepth, available);
+                    int lo = Math.min(pass.minDepth, hi);
+                    int depth = pass.triangle
+                            ? triangleDepth(lo, hi, rand)
+                            : lo + rand.nextInt(hi - lo + 1);
 
-                    //矿洞附近更容易出矿
-                    if (nearCave(x, y)) roll *= 0.6;
+                    int y = surface + depth;
+                    int layer = oreLayer(rand);
 
-                    int ore = oreAt(depth, roll, isDeep(x, y));
-                    if (ore == 0) continue;
-
-                    //三层各占 50%、40%、10%，按 1 : 0.8 : 0.2 换算
-                    double layerScale = layer == 0 ? 1.0 : (layer == 1 ? 0.8 : 0.2);
-                    if (layer > 0 && rand.nextDouble() > layerScale) continue;
-
-                    growVein(x, y, ore, rand, layer);
+                    growOreBlob(x, y, pass, layer, rand);
                 }
             }
         }
     }
 
-    //按深度选矿种，deep 表示已经在深层板岩里
-    private int oreAt(int depth, double roll, boolean deep) {
-        if (deep) {
-            //深层：钻石和金多一些，煤几乎没了
-            if (depth > 48 && roll < 0.000875) return DEEPSLATE_DIAMOND_ORE;
-            if (roll < 0.0060) return DEEPSLATE_GOLD_ORE;
-            if (roll < 0.0140) return DEEPSLATE_IRON_ORE;
-            if (roll < 0.0240) return DEEPSLATE_COPPER_ORE;
+    //三角分布：中间最密，两头最稀
+    private int triangleDepth(int min, int max, Random rand) {
+        if (min >= max) return min;
 
-            //深层煤跟钻石一样难碰，原版就是这样
-            if (roll < 0.024875) return DEEPSLATE_COAL_ORE;
+        double center = (min + max) / 2.0;
+        double u = rand.nextDouble();
+        double f = u < 0.5
+                ? Math.sqrt(2 * u) - 1
+                : 1 - Math.sqrt(2 * (1 - u));
 
-            return 0;
-        }
-
-        //浅层：煤多，钻石几乎没有，金子也少
-        if (depth > 5 && roll < 0.018) return COAL_ORE;
-        if (depth > 10 && roll < 0.029) return COPPER_ORE;
-        if (depth > 18 && roll < 0.037) return IRON_ORE;
-        if (depth > 28 && roll < 0.040) return GOLD_ORE;
-        if (depth > 48 && roll < 0.040175) return DIAMOND_ORE;
-
-        return 0;
+        int depth = (int) Math.round(center + f * (f < 0 ? center - min : max - center));
+        return Math.max(min, Math.min(max, depth));
     }
 
-    //这一格两格内有没有被挖空的洞
-    private boolean nearCave(int x, int y) {
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
+    //2.5D：三个深度层，越靠前越多
+    private int oreLayer(Random rand) {
+        double roll = rand.nextDouble();
+        if (roll < 0.5) return 0;
+        if (roll < 0.9) return 1;
+        return 2;
+    }
+
+    //先长出一个紧凑的矿团形状，再只往石头/深板岩里放
+    private void growOreBlob(int cx, int cy, OrePass pass, int layer, Random rand) {
+        java.util.HashSet<Long> blob = new java.util.HashSet<>();
+        java.util.ArrayList<Long> frontier = new java.util.ArrayList<>();
+
+        long centerKey = orePointKey(cx, cy);
+        blob.add(centerKey);
+        addOreNeighbors(frontier, cx, cy);
+
+        while (blob.size() < pass.size && !frontier.isEmpty()) {
+            int index = rand.nextInt(frontier.size());
+            long key = frontier.remove(index);
+
+            if (!blob.add(key)) continue;
+
+            int x = (int) (key >>> 32);
+            int y = (int) key;
+            addOreNeighbors(frontier, x, y);
+        }
+
+        for (long key : blob) {
+            int x = (int) (key >>> 32);
+            int y = (int) key;
+
+            if (x < 0 || x >= map.length || y < 0 || y >= map[0].length) continue;
+
+            int here = map[x][y][layer];
+            if (here != STONE && here != DEEPSLATE) continue;
+
+            //原版的空气暴露惩罚：靠近洞壁的矿按概率跳过
+            if (pass.airDiscard > 0 && oreTouchesAir(x, y, layer)
+                    && rand.nextDouble() < pass.airDiscard) continue;
+
+            map[x][y][layer] = deepOre(pass.ore, isDeep(x, y));
+        }
+    }
+
+    private long orePointKey(int x, int y) {
+        return ((long) x << 32) | (y & 0xffffffffL);
+    }
+
+    private void addOreNeighbors(java.util.ArrayList<Long> frontier, int x, int y) {
+        int width = map.length;
+        int height = map[0].length;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                if (dx == 0 && dy == 0) continue;
+
                 int nx = x + dx;
                 int ny = y + dy;
+                if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
 
-                if (nx < 0 || nx >= map.length || ny < 0 || ny >= map[0].length) continue;
-                if (map[nx][ny][0] == AIR) return true;
+                frontier.add(orePointKey(nx, ny));
             }
         }
-        return false;
     }
 
-    //从种子往里长一小团矿，只替换同一层的石头和板岩
-    private void growVein(int x, int y, int ore, Random rand, int layer) {
-        int size = 3 + rand.nextInt(6);
-
-        int cx = x;
-        int cy = y;
-
-        for (int i = 0; i < size; i++) {
-            if (cx >= 0 && cx < map.length && cy >= 0 && cy < map[0].length) {
-                int here = map[cx][cy][layer];
-
-                if (here == STONE || here == DEEPSLATE) {
-                    map[cx][cy][layer] = deepOre(ore, isDeep(cx, cy));
-                }
-            }
-
-            cx += rand.nextInt(3) - 1;
-            cy += rand.nextInt(3) - 1;
-        }
+    //同一层上下左右有空气就算暴露
+    private boolean oreTouchesAir(int x, int y, int layer) {
+        if (x > 0 && map[x - 1][y][layer] == AIR) return true;
+        if (x + 1 < map.length && map[x + 1][y][layer] == AIR) return true;
+        if (y > 0 && map[x][y - 1][layer] == AIR) return true;
+        return y + 1 < map[0].length && map[x][y + 1][layer] == AIR;
     }
 
     //同一种矿在深层和浅层用不同的方块
@@ -2010,7 +2898,10 @@ public class GameMap implements java.io.Serializable {
         //这一格现在多亮，0 到 15
     public int getLight(int x, int y) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 15;
-        return light[x][y];
+        int level = light[x][y];
+        //下界没有天光，最低亮度固定为 8 级
+        if (nether && level < NETHER_MIN_LIGHT) return NETHER_MIN_LIGHT;
+        return level;
     }
 
     //手里拿着会发光的东西，位置变了才重算
@@ -2035,6 +2926,11 @@ public class GameMap implements java.io.Serializable {
         }
     }
 
+    //render 用：这个位置的熔炉是不是正在烧
+    public boolean isFurnaceLit(int x, int y) {
+        return litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
+    }
+
     //种下的树苗各长到第几步
     private final java.util.Map<Long, Integer> saplingGrowth = new java.util.HashMap<>();
 
@@ -2056,6 +2952,56 @@ public class GameMap implements java.io.Serializable {
 
     //小麦长到第几阶段了
     private final java.util.Map<Long, Integer> cropStage = new java.util.HashMap<>();
+
+    //哪些活板门是打开的
+    private java.util.Set<Long> openTrapdoors = new java.util.HashSet<>();
+
+    public static boolean isTrapdoorBlock(int blockType) {
+        return blockType == OAK_TRAPDOOR || blockType == BIRCH_TRAPDOOR;
+    }
+
+    public boolean isTrapdoorOpen(int x, int y, int layer) {
+        if (openTrapdoors == null || x < 0 || y < 0 || x >= map.length || y >= map[0].length) return false;
+        return openTrapdoors.contains(leafKey(x, y, layer));
+    }
+
+    public void setTrapdoorOpen(int x, int y, int layer, boolean open) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (!isTrapdoorBlock(map[x][y][layer])) return;
+
+        if (openTrapdoors == null) openTrapdoors = new java.util.HashSet<>();
+        long key = leafKey(x, y, layer);
+
+        if (open) openTrapdoors.add(key);
+        else openTrapdoors.remove(key);
+    }
+
+    public void toggleTrapdoor(int x, int y, int layer) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (!isTrapdoorBlock(map[x][y][layer])) return;
+
+        setTrapdoorOpen(x, y, layer, !isTrapdoorOpen(x, y, layer));
+    }
+
+    //楼梯默认朝右，放的时候玩家朝左就翻成朝左
+    private java.util.Set<Long> flippedStairs = new java.util.HashSet<>();
+
+    public boolean isStairsFlipped(int x, int y, int layer) {
+        if (flippedStairs == null || x < 0 || y < 0
+                || x >= map.length || y >= map[0].length) return false;
+        return flippedStairs.contains(leafKey(x, y, layer));
+    }
+
+    public void setStairsFlipped(int x, int y, int layer, boolean flipped) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (map[x][y][layer] != NETHER_BRICK_STAIRS) return;
+
+        if (flippedStairs == null) flippedStairs = new java.util.HashSet<>();
+        long key = leafKey(x, y, layer);
+
+        if (flipped) flippedStairs.add(key);
+        else flippedStairs.remove(key);
+    }
 
     //一共八个阶段，七就是熟了
     private static final int CROP_MAX_STAGE = 7;
@@ -2115,7 +3061,7 @@ public class GameMap implements java.io.Serializable {
 
     //光是不是挡住：空气和火把透，水叶子和方块挡一部分
     private boolean blocksLight(int blockType) {
-        return blockType != AIR && blockType != TORCH && blockType != FIRE;
+        return blockType != AIR && blockType != TORCH && blockType != FIRE && blockType != SOUL_FIRE;
     }
 
     //每格透光要扣多少，水扣得多一点
@@ -2170,11 +3116,19 @@ public class GameMap implements java.io.Serializable {
                 int outer = map[x][y][OUTER_LAYER];
 
                 boolean burning = litFurnaces.contains(((long) x << 32) | (y & 0xffffffffL));
-                boolean outerLight = outer == TORCH || outer == LAVA || outer == FIRE;
-                if (here != TORCH && here != LAVA && here != FIRE && !outerLight && !burning) continue;
+                boolean outerNormalLight = outer == TORCH || outer == LAVA || outer == FIRE
+                        || outer == GLOWSTONE;
+                boolean outerSoulLight = outer == SOUL_FIRE;
+                boolean soulLight = here == SOUL_FIRE || outerSoulLight;
+                boolean normalLight = here == TORCH || here == LAVA || here == FIRE
+                        || here == NETHER_PORTAL || here == GLOWSTONE || outerNormalLight || burning;
+                boolean magmaGlow = here == MAGMA_BLOCK || outer == MAGMA_BLOCK;
+                if (!normalLight && !soulLight && !magmaGlow) continue;
 
-                light[x][y] = 15;
-                queue.add(new int[]{x, y, 15});
+                int sourceLevel = normalLight ? 15 : (soulLight ? 10 : 3);
+                if (sourceLevel <= light[x][y]) continue;
+                light[x][y] = sourceLevel;
+                queue.add(new int[]{x, y, sourceLevel});
             }
         }
 
@@ -2219,6 +3173,35 @@ public class GameMap implements java.io.Serializable {
         return surfaceHig[x];
     }
 
+    public boolean isNether() {
+        return nether;
+    }
+
+    public int getNetherSpawnX() {
+        return netherSpawnX;
+    }
+
+    public boolean isNetherFortressX(int x) {
+        return netherFortressMinX >= 0 && x >= netherFortressMinX && x <= netherFortressMaxX;
+    }
+
+    private static long fortressChestKey(int x, int y) {
+        return ((long) x << 32) | (y & 0xffffffffL);
+    }
+
+    public boolean isNetherFortressChest(int x, int y, int layer) {
+        if (layer != 1) return false;
+        if (fortressChests != null && fortressChests.contains(fortressChestKey(x, y))) {
+            return true;
+        }
+        //老存档没有标记时，只认堡垒走廊桥面高度上的箱子
+        return isNetherFortressX(x) && netherFortressDeckY >= 0 && y == netherFortressDeckY - 1;
+    }
+
+    public int getNetherFortressDeckY() {
+        return netherFortressDeckY;
+    }
+
     //地图的实际宽高，读旧存档时要跟着存档的尺寸走
     public int getMapWidth() {
         return map.length;
@@ -2242,8 +3225,85 @@ public class GameMap implements java.io.Serializable {
         if (x >= 0 && y >= 0 && x < map.length && y < map[0].length && z >= 0 && z < map[0][0].length) {
             map[x][y][z] = blockType;
 
+            //新放下的活板门默认关闭，旧位置也不留打开状态
+            if (openTrapdoors != null) openTrapdoors.remove(leafKey(x, y, z));
+            //旧位置的楼梯朝向也清掉
+            if (flippedStairs != null) flippedStairs.remove(leafKey(x, y, z));
+
             //换成不是水的东西，等级跟着归零
             if (blockType != WATER) waterLevel[x][y][z] = 0;
         }
+    }
+
+    //=====后台存档快照=====
+    //后台线程不能直接读正在被游戏改的地图，所以先在这里复制一份
+    GameMap copyForSave() {
+        GameMap copy = new GameMap();
+
+        copy.map = copy3D(map);
+        copy.nether = nether;
+        copy.netherSpawnX = netherSpawnX;
+        copy.netherFortressMinX = netherFortressMinX;
+        copy.netherFortressMaxX = netherFortressMaxX;
+        copy.netherFortressDeckY = netherFortressDeckY;
+        copy.fortressChests = fortressChests == null ? null : new java.util.HashSet<>(fortressChests);
+        copy.surfaceHig = surfaceHig == null ? null : surfaceHig.clone();
+        copy.deepslateTop = deepslateTop == null ? null : deepslateTop.clone();
+        copy.light = copy2D(light);
+        copy.litFurnaces.addAll(litFurnaces);
+        copy.heldLightX = heldLightX;
+        copy.heldLightY = heldLightY;
+        copy.heldLightLevel = heldLightLevel;
+        copy.lightDirty = lightDirty;
+        copy.waterLevel = copy3D(waterLevel);
+
+        for (int[] cell : waterQueue) {
+            copy.waterQueue.add(cell == null ? null : cell.clone());
+        }
+
+        copy.saplingGrowth.putAll(saplingGrowth);
+        copy.washedItems.addAll(copyIntLists(washedItems));
+        copy.cropStage.putAll(cropStage);
+        if (openTrapdoors != null) copy.openTrapdoors.addAll(openTrapdoors);
+        if (flippedStairs != null) copy.flippedStairs.addAll(flippedStairs);
+        copy.decayedLeaves.addAll(copyIntLists(decayedLeaves));
+        copy.skyLight = skyLight;
+
+        return copy;
+    }
+
+    private static int[][][] copy3D(int[][][] src) {
+        if (src == null) return null;
+
+        int[][][] out = new int[src.length][][];
+        for (int x = 0; x < src.length; x++) {
+            if (src[x] == null) continue;
+
+            out[x] = new int[src[x].length][];
+            for (int y = 0; y < src[x].length; y++) {
+                if (src[x][y] != null) out[x][y] = src[x][y].clone();
+            }
+        }
+
+        return out;
+    }
+
+    private static int[][] copy2D(int[][] src) {
+        if (src == null) return null;
+
+        int[][] out = new int[src.length][];
+        for (int i = 0; i < src.length; i++) {
+            if (src[i] != null) out[i] = src[i].clone();
+        }
+
+        return out;
+    }
+
+    private static java.util.List<int[]> copyIntLists(java.util.List<int[]> src) {
+        java.util.List<int[]> out = new java.util.ArrayList<>(src.size());
+        for (int[] item : src) {
+            out.add(item == null ? null : item.clone());
+        }
+        return out;
     }
 }
