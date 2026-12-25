@@ -30,7 +30,20 @@ public class Crafting {
             //下界砖块、楼梯、围栏
             new Recipe(new String[]{"NN", "NN"}, GameMap.NETHER_BRICKS, 1, false),
             new Recipe(new String[]{"X  ", "XX ", "XXX"}, GameMap.NETHER_BRICK_STAIRS, 4, false),
+            new Recipe(new String[]{"P  ", "PP ", "PPP"}, GameMap.OAK_STAIRS, 4, false),
+            new Recipe(new String[]{"P  ", "PP ", "PPP"}, GameMap.BIRCH_STAIRS, 4, false),
+            new Recipe(new String[]{"R  ", "RR ", "RRR"}, GameMap.COBBLESTONE_STAIRS, 4, false),
+            new Recipe(new String[]{"R  ", "RR ", "RRR"}, GameMap.DEEPSLATE_STAIRS, 4, false),
+            new Recipe(new String[]{"PPP"}, GameMap.OAK_SLAB, 6, false),
+            new Recipe(new String[]{"PPP"}, GameMap.BIRCH_SLAB, 6, false),
+            new Recipe(new String[]{"RRR"}, GameMap.COBBLESTONE_SLAB, 6, false),
+            new Recipe(new String[]{"RRR"}, GameMap.DEEPSLATE_SLAB, 6, false),
+            new Recipe(new String[]{"XXX"}, GameMap.NETHER_BRICK_SLAB, 6, false),
             new Recipe(new String[]{"XNX", "XNX"}, GameMap.NETHER_BRICK_FENCE, 6, false),
+            new Recipe(new String[]{"PSP", "PSP"}, GameMap.OAK_FENCE, 3, false),
+            new Recipe(new String[]{"PSP", "PSP"}, GameMap.BIRCH_FENCE, 3, false),
+            new Recipe(new String[]{"RRR", "RRR"}, GameMap.COBBLESTONE_WALL, 6, false),
+            new Recipe(new String[]{"vv"}, GameMap.WHITE_CARPET, 3, false),
             //石英块、萤石
             new Recipe(new String[]{"QQ", "QQ"}, GameMap.QUARTZ_BLOCK, 1, false),
             new Recipe(new String[]{"ZZ", "ZZ"}, GameMap.GLOWSTONE, 1, false),
@@ -75,6 +88,9 @@ public class Crafting {
             //炽焰粉：一根烈焰棒拆成两份；末影之眼：末影珍珠 + 烈焰粉，不要求摆位
             new Recipe(new String[]{"A"}, GameMap.BLAZE_POWDER, 2, true),
             new Recipe(new String[]{"eb"}, GameMap.ENDER_EYE, 1, true),
+            //红床：三块白羊毛 + 三块木板；TNT：五份火药 + 四份沙子
+            new Recipe(new String[]{"vvv", "PPP"}, GameMap.RED_BED, 1, false),
+            new Recipe(new String[]{"xsx", "sxs", "xsx"}, GameMap.TNT, 1, false),
             new Recipe(new String[]{"MMM", "MMM", "MMM"}, GameMap.BONE_BLOCK, 1, false),
             new Recipe(new String[]{"K"}, GameMap.BONE_MEAL, 9, true),
             //锭和粒互换
@@ -263,6 +279,9 @@ public class Crafting {
             case 'e': return GameMap.ENDER_PEARL;
             case 'b': return GameMap.BLAZE_POWDER;
             case 'y': return GameMap.ENDER_EYE;
+            case 'v': return GameMap.WOOL;
+            case 'x': return GameMap.GUNPOWDER;
+            case 's': return GameMap.SAND;
             default: return -1;
         }
     }
@@ -294,6 +313,23 @@ public class Crafting {
             if (r.output == GameMap.BIRCH_TRAPDOOR
                     && !onlyType(grid, GameMap.BIRCH_PLANKS)) continue;
 
+            //橡木、桦木楼梯/台阶不混木头；圆石和深板岩楼梯/台阶也不混石头
+            if ((r.output == GameMap.OAK_STAIRS || r.output == GameMap.OAK_SLAB)
+                    && !onlyType(grid, GameMap.PLANKS)) continue;
+            if ((r.output == GameMap.BIRCH_STAIRS || r.output == GameMap.BIRCH_SLAB)
+                    && !onlyType(grid, GameMap.BIRCH_PLANKS)) continue;
+            if ((r.output == GameMap.COBBLESTONE_STAIRS
+                    || r.output == GameMap.COBBLESTONE_SLAB)
+                    && !onlyType(grid, GameMap.COBBLESTONE)) continue;
+            if ((r.output == GameMap.DEEPSLATE_STAIRS || r.output == GameMap.DEEPSLATE_SLAB)
+                    && !onlyType(grid, GameMap.DEEPSLATE)) continue;
+            if (r.output == GameMap.OAK_FENCE
+                    && !onlyPlanks(grid, GameMap.PLANKS)) continue;
+            if (r.output == GameMap.BIRCH_FENCE
+                    && !onlyPlanks(grid, GameMap.BIRCH_PLANKS)) continue;
+            if (r.output == GameMap.COBBLESTONE_WALL
+                    && !onlyType(grid, GameMap.COBBLESTONE)) continue;
+
             //不成形的配方不看摆位，但材料种类和数量必须完全一致
             if (r.shapeless) {
                 if (matchesShapeless(r.pattern, cells, used)) {
@@ -315,6 +351,18 @@ public class Crafting {
         boolean any = false;
         for (ItemStack s : grid) {
             if (s == null || s.type == GameMap.AIR) continue;
+            if (s.type != type) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    //围栏配方里除了木板还有木棍；只检查木板必须全是同一种木头
+    private static boolean onlyPlanks(ItemStack[] grid, int type) {
+        boolean any = false;
+        for (ItemStack s : grid) {
+            if (s == null || s.type == GameMap.AIR) continue;
+            if (s.type != GameMap.PLANKS && s.type != GameMap.BIRCH_PLANKS) continue;
             if (s.type != type) return false;
             any = true;
         }
@@ -382,6 +430,9 @@ public class Crafting {
         if (type == GameMap.ENDER_PEARL) return 'e';
         if (type == GameMap.BLAZE_POWDER) return 'b';
         if (type == GameMap.ENDER_EYE) return 'y';
+        if (type == GameMap.WOOL) return 'v';
+        if (type == GameMap.GUNPOWDER) return 'x';
+        if (type == GameMap.SAND) return 's';
         return '?';
     }
 

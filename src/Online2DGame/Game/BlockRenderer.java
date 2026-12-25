@@ -122,14 +122,34 @@ public final class BlockRenderer {
                 || blockType == GameMap.OAK_TRAPDOOR
                 || blockType == GameMap.BIRCH_TRAPDOOR
                 || blockType == GameMap.SPAWNER
-                || blockType == GameMap.NETHER_BRICK_STAIRS
-                || blockType == GameMap.NETHER_BRICK_FENCE;
+                || GameMap.isStairsBlock(blockType)
+                || GameMap.isSlabBlock(blockType)
+                || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.OAK_FENCE
+                || blockType == GameMap.BIRCH_FENCE
+                || blockType == GameMap.COBBLESTONE_WALL
+                || blockType == GameMap.IRON_BARS
+                || blockType == GameMap.GLASS
+                || blockType == GameMap.WHITE_CARPET
+                || blockType == GameMap.END_CRYSTAL
+                || blockType == GameMap.RED_BED
+                || blockType == GameMap.RED_BED_HEAD;
     }
 
     //围栏除了连相邻围栏，也会连真正占满一格的不透明方块；窗格和墙边的栏杆因此能接上
     private static boolean fenceNeighbor(int blockType) {
-        return blockType == GameMap.NETHER_BRICK_FENCE
+        return GameMap.isFencePostBlock(blockType)
                 || (blockType != GameMap.AIR && !isSeeThrough(blockType));
+    }
+
+    //石墙的侧面：连着完整方块时和柱子一样高，连着围栏/石墙时矮两格像素
+    private int wallArmHeight(int blockType) {
+        if (blockType != GameMap.AIR && !isSeeThrough(blockType)) return blockSize;
+        return Math.max(2, blockSize * 14 / 16);
+    }
+
+    private void drawWallPart(Graphics g, BufferedImage img, int x1, int y1, int x2, int y2) {
+        g.drawImage(img, x1, y1, x2, y2, 0, 0, img.getWidth(), img.getHeight(), null);
     }
 
     public void draw(Graphics g, int x, int y, int layer, int blockType, boolean frontLayer) {
@@ -165,6 +185,19 @@ public final class BlockRenderer {
 
             if (img != null) {
                 g.drawImage(img, screenX, screenY + (blockSize - height), blockSize, height, null);
+            }
+            return;
+        }
+
+        //地毯：只有 1 个原版像素高，而且没有碰撞体积
+        if (blockType == GameMap.WHITE_CARPET) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+            if (arr != null && arr[layer] != null) {
+                BufferedImage img = arr[layer];
+                int h = Math.max(1, Math.round(blockSize / 16.0f));
+                g.drawImage(img, screenX, screenY + blockSize - h,
+                        screenX + blockSize, screenY + blockSize,
+                        0, 0, img.getWidth(), img.getHeight(), null);
             }
             return;
         }
@@ -217,32 +250,99 @@ public final class BlockRenderer {
             return;
         }
 
-        //下界砖楼梯：下半格整格，上半格占半边，朝向跟着放置时的左右方向
-        if (blockType == GameMap.NETHER_BRICK_STAIRS) {
+        //楼梯：普通楼梯下半格整格，倒置楼梯上半格整格，另一级占半边
+        if (GameMap.isStairsBlock(blockType)) {
             BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
 
             if (arr != null && arr[layer] != null) {
                 BufferedImage img = arr[layer];
                 int halfH = blockSize / 2;
-                int bottomH = blockSize - halfH;
-
-                //这个重载的后两个坐标是右下角，不是宽高
-                g.drawImage(img, screenX, screenY + halfH,
-                        screenX + blockSize, screenY + blockSize,
-                        0, img.getHeight() / 2, img.getWidth(), img.getHeight(), null);
-
                 boolean flipped = map.isStairsFlipped(x, y, layer);
+                boolean inverted = map.isStairsInverted(x, y, layer);
                 int stepW = blockSize / 2;
                 int stepX = flipped ? screenX : screenX + blockSize - stepW;
                 int srcX = flipped ? img.getWidth() / 2 : 0;
-                g.drawImage(img, stepX, screenY, stepX + stepW, screenY + halfH,
-                        srcX, 0, srcX + img.getWidth() / 2, img.getHeight() / 2, null);
+                int srcHalfW = img.getWidth() / 2;
+
+                if (!inverted) {
+                    //下半格整格
+                    g.drawImage(img, screenX, screenY + halfH,
+                            screenX + blockSize, screenY + blockSize,
+                            0, img.getHeight() / 2, img.getWidth(), img.getHeight(), null);
+                    //上半格占半边
+                    g.drawImage(img, stepX, screenY, stepX + stepW, screenY + halfH,
+                            srcX, 0, srcX + srcHalfW, img.getHeight() / 2, null);
+                } else {
+                    //上半格整格
+                    g.drawImage(img, screenX, screenY,
+                            screenX + blockSize, screenY + halfH,
+                            0, 0, img.getWidth(), img.getHeight() / 2, null);
+                    //下半格占半边
+                    g.drawImage(img, stepX, screenY + halfH,
+                            stepX + stepW, screenY + blockSize,
+                            srcX, img.getHeight() / 2,
+                            srcX + srcHalfW, img.getHeight(), null);
+                }
             }
             return;
         }
 
-        //下界砖围栏：中间一根柱子，左右相邻是围栏时接两条横栏
-        if (blockType == GameMap.NETHER_BRICK_FENCE) {
+        //半砖：下半砖画下半截，上半砖画上半截，双半砖画整格
+        if (GameMap.isSlabBlock(blockType)) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (arr != null && arr[layer] != null) {
+                BufferedImage img = arr[layer];
+                int halfH = blockSize / 2;
+                int state = map.getSlabState(x, y, layer);
+
+                if (state == GameMap.SLAB_DOUBLE) {
+                    g.drawImage(img, screenX, screenY, blockSize, blockSize, null);
+                } else if (state == GameMap.SLAB_TOP) {
+                    g.drawImage(img, screenX, screenY,
+                            screenX + blockSize, screenY + halfH,
+                            0, 0, img.getWidth(), img.getHeight() / 2, null);
+                } else {
+                    g.drawImage(img, screenX, screenY + halfH,
+                            screenX + blockSize, screenY + blockSize,
+                            0, img.getHeight() / 2, img.getWidth(), img.getHeight(), null);
+                }
+            }
+            return;
+        }
+
+        //圆石墙：中间是粗柱子，左右是矮一截的墙面；不是围栏那种细柱加两道横栏
+        if (blockType == GameMap.COBBLESTONE_WALL) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+
+            if (arr != null && arr[layer] != null) {
+                BufferedImage img = arr[layer];
+                int postW = Math.max(2, blockSize / 2);
+                int postX = screenX + (blockSize - postW) / 2;
+
+                boolean left = fenceNeighbor(map.getBlock(x - 1, y, layer));
+                boolean right = fenceNeighbor(map.getBlock(x + 1, y, layer));
+
+                int leftArmH = wallArmHeight(map.getBlock(x - 1, y, layer));
+                int rightArmH = wallArmHeight(map.getBlock(x + 1, y, layer));
+
+                if (left) {
+                    drawWallPart(g, img, screenX, screenY + blockSize - leftArmH,
+                            screenX + blockSize / 2, screenY + blockSize);
+                }
+                if (right) {
+                    drawWallPart(g, img, screenX + blockSize / 2,
+                            screenY + blockSize - rightArmH,
+                            screenX + blockSize, screenY + blockSize);
+                }
+
+                drawWallPart(g, img, postX, screenY, postX + postW, screenY + blockSize);
+            }
+            return;
+        }
+
+        //围栏：中间一根柱子，左右相邻是围栏、石墙或完整方块时接两条横栏
+        if (GameMap.isFencePostBlock(blockType)) {
             BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
 
             if (arr != null && arr[layer] != null) {
@@ -313,6 +413,15 @@ public final class BlockRenderer {
             if (sap != null && sap[layer] != null) {
                 int w = blockSize * 2 / 3;
                 g.drawImage(sap[layer], screenX + (blockSize - w) / 2, screenY + blockSize - w, w, w, null);
+            }
+            return;
+        }
+
+        //龙蛋不是完整方块：只画蛋形贴图，不铺满整格，也不画整格阴影/边框
+        if (blockType == GameMap.DRAGON_EGG) {
+            BufferedImage[] eggs = Textures.BLOCK_IMAGES.get(GameMap.DRAGON_EGG);
+            if (eggs != null && eggs[layer] != null) {
+                g.drawImage(eggs[layer], screenX, screenY, blockSize, blockSize, null);
             }
             return;
         }
@@ -400,6 +509,26 @@ public final class BlockRenderer {
         ChestState chestState = null;
         boolean leftHalf = false;
         boolean rightHalf = false;
+        BufferedImage bedHeadOverride = null;
+        BufferedImage bedFootOverride = null;
+
+        //床的方向只在放下时记录一次；这里按记录的方向选外侧床腿，别把两截床接成一条
+        int bedDx = map.getBedPartnerDx(x, y, layer);
+        if (bedDx == 0) {
+            if (blockType == GameMap.RED_BED_HEAD) {
+                if (map.getBlock(x + 1, y, layer) == GameMap.RED_BED) bedDx = 1;
+                else if (map.getBlock(x - 1, y, layer) == GameMap.RED_BED) bedDx = -1;
+            } else if (blockType == GameMap.RED_BED) {
+                if (map.getBlock(x - 1, y, layer) == GameMap.RED_BED_HEAD) bedDx = -1;
+                else if (map.getBlock(x + 1, y, layer) == GameMap.RED_BED_HEAD) bedDx = 1;
+            }
+        }
+
+        if (blockType == GameMap.RED_BED_HEAD && bedDx > 0) {
+            bedHeadOverride = Textures.RED_BED_HEAD_WEST;
+        } else if (blockType == GameMap.RED_BED && bedDx < 0) {
+            bedFootOverride = Textures.RED_BED_FOOT_WEST;
+        }
 
         //箱子分单箱/大箱子左半/大箱子右半，箱体和锁扣分开画
         if (blockType == GameMap.CHEST) {
@@ -432,14 +561,17 @@ public final class BlockRenderer {
                         chestState.lidOpen, leftHalf, rightHalf);
                 drawChestLatch(g, screenX, screenY, lift, leftHalf, rightHalf);
             } else {
+                BufferedImage blockImg = bedHeadOverride != null ? bedHeadOverride
+                        : (bedFootOverride != null ? bedFootOverride : imgs[imgLayer]);
+
                 if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) {
                     //叶子每格换个朝向，不然整片一模一样
-                    Textures.drawLeafTile(g, imgs[imgLayer], screenX, screenY, blockSize, x, y);
-                } else if (imgs[imgLayer].getWidth() == blockSize) {
+                    Textures.drawLeafTile(g, blockImg, screenX, screenY, blockSize, x, y);
+                } else if (blockImg.getWidth() == blockSize) {
                     //贴图已经缩到格子大小，直接 1:1 贴，省掉每帧缩放
-                    g.drawImage(imgs[imgLayer], screenX, screenY, null);
+                    g.drawImage(blockImg, screenX, screenY, null);
                 } else {
-                    g.drawImage(imgs[imgLayer], screenX, screenY, blockSize, blockSize, null);
+                    g.drawImage(blockImg, screenX, screenY, blockSize, blockSize, null);
                 }
 
                 if (blockType == GameMap.CHEST) {
@@ -480,6 +612,10 @@ public final class BlockRenderer {
 
         //只有最前面那层画边框，后面的层画了也被挡住，白花时间
         if (!frontLayer) return;
+
+        //床的上半截本来就是透明的，再画格子边就会像床旁边飘着一个淡框
+        if (blockType == GameMap.RED_BED || blockType == GameMap.RED_BED_HEAD
+                || blockType == GameMap.IRON_BARS || blockType == GameMap.END_CRYSTAL) return;
 
         //中键关掉高亮时，所有层都画最浅的那一道
         if (hideHighlight) {
@@ -624,8 +760,18 @@ public final class BlockRenderer {
 
         //光越足，深度那层压暗被抹得越干净：满光直接抹平，没光就原样
         int depthShade = depth * DEPTH_MUL[layer] * (15 - light) / 15;
+        int shade = BASE[layer] + depthShade;
 
-        return Math.min(225, BASE[layer] + depthShade);
+        if (map.isEnd()) {
+            //和原版末地一样，环境光 0.25 兜底；方块光越强，这层压暗越淡
+            double level = light / 15.0;
+            double blockBrightness = level / (4.0 - 3.0 * level);
+            double keep = GameMap.END_AMBIENT_LIGHT
+                    + (1.0 - GameMap.END_AMBIENT_LIGHT) * blockBrightness;
+            shade += (int) Math.round((1.0 - keep) * 255.0);
+        }
+
+        return Math.min(225, shade);
     }
 
     private void setLineColor(Graphics g, int layer) {

@@ -152,6 +152,59 @@ public class Mob implements java.io.Serializable {
     //会飞的怪往哪飘：-1 上、0 停、1 下，跟走路一样走走停停
     public int flyDir = 0;
 
+    //=====末影龙行为=====
+    //原版阶段：盘旋、扫射、降落接近、降落、起飞、喷吐、扫描、撕咬、冲锋、死亡
+    public static final int DRAGON_HOLDING = 0;
+    public static final int DRAGON_STRAFE = 1;
+    public static final int DRAGON_LANDING_APPROACH = 2;
+    public static final int DRAGON_LANDING = 3;
+    public static final int DRAGON_TAKEOFF = 4;
+    public static final int DRAGON_SITTING_FLAMING = 5;
+    public static final int DRAGON_SITTING_SCANNING = 6;
+    public static final int DRAGON_SITTING_ATTACKING = 7;
+    public static final int DRAGON_CHARGING = 8;
+    public static final int DRAGON_DYING = 9;
+    //冲刺结束后的缓速回收，别再突然折返
+    public static final int DRAGON_CHARGE_RECOVER = 10;
+
+    public int dragonPhase = DRAGON_HOLDING;
+    public boolean dragonInitialized = false;
+    public double dragonPhaseTime = 0;
+    public double dragonHoldingTime = 8;
+    public double dragonHomeX;
+    public double dragonHomeY;
+    public double dragonFlightY;
+    public double dragonOrbitAngle;
+    public double dragonOrbitRadius = 50;
+    public double dragonFireCharge = 0;
+    public double dragonCrystalTick = 0;
+    public double dragonSittingDamage = 0;
+    public int dragonFlameCount = 0;
+    public boolean dragonFlameSpawned = false;
+    public double dragonChargeX;
+    public double dragonChargeY;
+    public double dragonChargeVx = 0;
+    public double dragonChargeVy = 0;
+    public boolean dragonChargeGliding = false;
+    public double dragonChargeGlideTime = 0;
+    public double dragonDeathTime = 0;
+    public double dragonDeathTargetX;
+    public double dragonDeathTargetY;
+    public double dragonDeathFlightTime = 0;
+    public boolean dragonDeathExploding = false;
+    public double dragonDeathStartY = 0;
+    public double dragonDeathRayTimer = 0;
+    public double dragonDeathHoleTimer = 0;
+    public double dragonDeathBurstTimer = 0;
+    public boolean dragonDeathEggPlaced = false;
+    public java.util.List<DragonDeathHole> dragonDeathHoles
+            = new java.util.ArrayList<>();
+    //同一时间只有一颗水晶在给龙回血，用来画原版那种水晶连线
+    public boolean dragonHealingCrystal = false;
+    public int dragonHealCrystalX;
+    public int dragonHealCrystalY;
+    public int dragonHealCrystalLayer;
+
     //被打之后的闪白帧数
     public int hurtTime = 0;
 

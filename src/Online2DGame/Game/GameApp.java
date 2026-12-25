@@ -18,10 +18,12 @@ public class GameApp {
     //世界尺寸：高度固定，宽度由玩家在 500~2000 之间选
     public static final int WORLD_HEIGHT = 319;
     public static final int NETHER_HEIGHT = 128;
+    public static final int END_HEIGHT = 256;
     public static final int MIN_WORLD_WIDTH = 500;
     public static final int MAX_WORLD_WIDTH = 2000;
     public static final int DEFAULT_WORLD_WIDTH = 2000;
     public static final String NETHER_PREVIEW_NAME = "下界预览";
+    public static final String END_PREVIEW_NAME = "末地预览";
 
     private static JFrame frame;
 
@@ -265,12 +267,28 @@ public class GameApp {
         startNewWorld(name, DEFAULT_WORLD_WIDTH, true);
     }
 
+    public static void startEndPreview() {
+        String name = END_PREVIEW_NAME;
+
+        if (SaveManager.nameTaken(name)) {
+            loadWorld(name);
+            return;
+        }
+
+        startNewWorld(name, DEFAULT_WORLD_WIDTH, false, true);
+    }
+
     private static void startNewWorld(String name, int width, boolean nether) {
+        startNewWorld(name, width, nether, false);
+    }
+
+    private static void startNewWorld(String name, int width, boolean nether, boolean end) {
         if (width < MIN_WORLD_WIDTH) width = MIN_WORLD_WIDTH;
         if (width > MAX_WORLD_WIDTH) width = MAX_WORLD_WIDTH;
 
         final int worldWidth = width;
-        ProgressPanel progress = new ProgressPanel(nether ? "生成下界预览" : "创建新的世界",
+        ProgressPanel progress = new ProgressPanel(
+                end ? "生成末地预览" : (nether ? "生成下界预览" : "创建新的世界"),
                 "正在生成地形...");
         show(progress);
 
@@ -278,11 +296,12 @@ public class GameApp {
             GameMap map;
 
             try {
-                map = new GameMap(worldWidth, nether ? NETHER_HEIGHT : WORLD_HEIGHT,
+                int mapHeight = end ? END_HEIGHT : (nether ? NETHER_HEIGHT : WORLD_HEIGHT);
+                map = new GameMap(worldWidth, mapHeight,
                         (percent, message) ->
                                 SwingUtilities.invokeLater(() ->
                                         progress.setProgress((int) (percent * 0.80), message)),
-                        nether);
+                        nether, end);
             } catch (Throwable t) {
                 SwingUtilities.invokeLater(() -> {
                     StyledDialog.message(frame, "生成失败", "生成世界时出错了：\n" + t.getMessage());

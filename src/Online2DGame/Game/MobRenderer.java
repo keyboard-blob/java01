@@ -43,6 +43,11 @@ public class MobRenderer {
     private static BufferedImage dragonHead, dragonNeck, dragonBody, dragonTail;
     private static BufferedImage dragonWing;
 
+    //官方模型侧视重制版：身体帧和翅膀帧分层，翅膀按官方扇翅帧切换
+    private static BufferedImage[] dragonSideBodyFrames;
+    private static BufferedImage[] dragonSideWingNearFrames;
+    private static BufferedImage[] dragonSideWingFarFrames;
+
     //苦力怕：一份头、身子、腿；蜘蛛：头、胸、腹、腿
     private static BufferedImage creeperHead, creeperBody, creeperLeg;
     private static BufferedImage spiderHead, spiderThorax, spiderAbdomen, spiderLeg;
@@ -199,6 +204,15 @@ public class MobRenderer {
         dragonBody = Textures.loadImage("res/mobs/dragon_body.png");
         dragonTail = Textures.loadImage("res/mobs/dragon_tail.png");
         dragonWing = Textures.loadImage("res/mobs/dragon_wing.png");
+
+        dragonSideBodyFrames = new BufferedImage[8];
+        dragonSideWingNearFrames = new BufferedImage[8];
+        dragonSideWingFarFrames = new BufferedImage[8];
+        for (int i = 0; i < dragonSideBodyFrames.length; i++) {
+            dragonSideBodyFrames[i] = Textures.loadImage("res/mobs/dragon_body_side_" + i + ".png");
+            dragonSideWingNearFrames[i] = Textures.loadImage("res/mobs/dragon_wing_near_" + i + ".png");
+            dragonSideWingFarFrames[i] = Textures.loadImage("res/mobs/dragon_wing_far_" + i + ".png");
+        }
     }
 
     public static void draw(Graphics g, Mob m, int feetX, int feetY, int unit) {
@@ -435,6 +449,13 @@ public class MobRenderer {
     //===== 按光照压暗：贴图跟着所在地的光变亮变暗 =====
     private static final java.util.Map<BufferedImage, BufferedImage[]> LIGHT_CACHE
             = new java.util.HashMap<>();
+    private static final java.util.Map<BufferedImage, BufferedImage[]> LIGHT_CACHE_END
+            = new java.util.HashMap<>();
+    private static boolean endAmbient = false;
+
+    public static void setEndAmbient(boolean value) {
+        endAmbient = value;
+    }
 
     //当前画的东西所在位置的光，0~15，由外面每次画之前设置
     private static int lightLevel = 15;
@@ -449,17 +470,26 @@ public class MobRenderer {
     public static BufferedImage applyLight(BufferedImage src) {
         if (src == null || lightLevel >= 15) return src;
 
-        BufferedImage[] arr = LIGHT_CACHE.get(src);
+        java.util.Map<BufferedImage, BufferedImage[]> cache = endAmbient ? LIGHT_CACHE_END : LIGHT_CACHE;
+        BufferedImage[] arr = cache.get(src);
         if (arr == null) {
             arr = new BufferedImage[16];
-            LIGHT_CACHE.put(src, arr);
+            cache.put(src, arr);
         }
 
         BufferedImage out = arr[lightLevel];
         if (out != null) return out;
 
-        //0 级最暗，15 级原样
-        double keep = 0.22 + 0.78 * lightLevel / 15.0;
+        //0 级最暗，15 级原样；末地用原版的 0.25 环境光和方块光曲线
+        double keep;
+        if (endAmbient) {
+            double level = lightLevel / 15.0;
+            double blockBrightness = level / (4.0 - 3.0 * level);
+            keep = GameMap.END_AMBIENT_LIGHT
+                    + (1.0 - GameMap.END_AMBIENT_LIGHT) * blockBrightness;
+        } else {
+            keep = 0.22 + 0.78 * lightLevel / 15.0;
+        }
 
         out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
 
@@ -1252,8 +1282,18 @@ public class MobRenderer {
     private static final int DRAGON_BODY_X = 434;
     private static final int DRAGON_TAIL_X = 1264;
     private static final int DRAGON_FOOT_Y = 411;
+
+    //===== 官方模型侧视重制版素材 =====
+    private static final int DRAGON_SIDE_W = 1045;
+    private static final int DRAGON_SIDE_H = 756;
+    //官方实体模型 y 向下；翻转成正立素材后，模型 y=0 在这一行
+    private static final int DRAGON_SIDE_Y0 = 336;
+    private static final double DRAGON_SIDE_BODY_BOB = 0.06;
+    //死亡时不再扇翅，固定这个姿态
+    private static final int DRAGON_DEATH_FRAME = 4;
     //整条龙画多大：数值越大越庞大，跟碰撞箱无关
-    private static final double DRAGON_SIZE = 4.4;
+    //整条龙画多大：这次整体放大 30%（4.4 * 1.3）；判定框也共用这个值
+    private static final double DRAGON_SIZE = 4.4 * 1.3;
     //各部件之间互相压住多少（原始像素），用来消掉摆动时的接缝
     private static final double DRAGON_SEAM_OVERLAP = 14;
     //脖子带头的摆动速度，越大摆得越快
@@ -1276,6 +1316,8 @@ public class MobRenderer {
     private static final double DRAGON_WRIST_Y = 0.60;
     //翅膀整体上下平移的幅度，占切片高的比例
     private static final double DRAGON_FLAP_BOB = 0.55;
+    //身体随扇翅上下摆动的幅度，占切片高的比例；翅膀不跟着身体走
+    private static final double DRAGON_BODY_BOB = 0.16;
     //翅膀整体往下挪多少，单位是「整个翼宽」的倍数
     private static final double DRAGON_WING_DROP = 0.28;
 
@@ -1295,9 +1337,103 @@ public class MobRenderer {
         return 0;
     }
 
+    //官方模型侧视版：身体和翅膀分层，翅膀按官方扇翅帧切换。
+    //远侧翅膀在身体后面，近侧翅膀在身体前面；三层跟随同一个身体起伏。
+    private static void drawDragonSide(Graphics g, Mob m, int feetX, int feetY, int w) {
+        int displayW = (int) Math.round(w * DRAGON_SIZE);
+        int displayH = (int) Math.round(displayW * (double) DRAGON_SIDE_H / DRAGON_SIDE_W);
+        int imageX = feetX - displayW / 2;
+
+        //模型 y=0 落在脚底；素材里 y=0 在 DRAGON_SIDE_Y0 这一行
+        double y0 = displayH * (double) DRAGON_SIDE_Y0 / DRAGON_SIDE_H;
+        int imageY = feetY - (int) Math.round(y0);
+
+        boolean dying = m.dragonPhase == Mob.DRAGON_DYING;
+
+        double phase = m.walkPhase * DRAGON_DN_FLAP_RATE;
+        int frame;
+        int bodyBob;
+
+        if (dying) {
+            //死亡时翅羽定格，身体也不再上下播动，只剩整个龙往上飘
+            frame = DRAGON_DEATH_FRAME % dragonSideWingNearFrames.length;
+            bodyBob = 0;
+        } else {
+            //phase 是弧度，不是 0~1 的圈数；官方扇翅帧按 flapTime=phase/(2π) 取
+            double cycle = phase / (Math.PI * 2.0);
+            cycle -= Math.floor(cycle);
+            frame = (int) Math.floor(cycle * dragonSideWingNearFrames.length + 0.5)
+                    % dragonSideWingNearFrames.length;
+
+            //身体和两层翅膀一起上下摆；方向跟官方根骨一致：
+            //官方 root.y = (flapY - 2) * 16，flapY = (sin(phase - 1) + 1)^2...
+            double s = Math.sin(phase - 1.0) + 1.0;
+            double officialRootY = ((s * s + 2.0 * s) * 0.05 - 2.0) * 16.0;
+            double bodyBobNorm = (officialRootY + 29.2) / 3.6;
+            bodyBob = (int) Math.round(bodyBobNorm * displayH * DRAGON_SIDE_BODY_BOB);
+        }
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        if (!m.facingLeft) {
+            g2.translate(feetX, 0);
+            g2.scale(-1, 1);
+            g2.translate(-feetX, 0);
+        }
+
+        if (dying) {
+            int bw = Math.max(1, displayW);
+            int bh = Math.max(1, displayH);
+            BufferedImage buffer = new BufferedImage(bw, bh, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D bg = buffer.createGraphics();
+
+            bg.drawImage(dragonSideWingFarFrames[frame], 0, 0, bw, bh, null);
+            bg.drawImage(dragonSideBodyFrames[frame], 0, 0, bw, bh, null);
+            bg.drawImage(dragonSideWingNearFrames[frame], 0, 0, bw, bh, null);
+
+            if (m.dragonDeathHoles != null) {
+                double holeScale = bw / (double) DRAGON_SIDE_W;
+                bg.setComposite(java.awt.AlphaComposite.Clear);
+                for (DragonDeathHole hole : m.dragonDeathHoles) {
+                    double radius = hole.radiusAt(m.dragonDeathTime) * holeScale;
+                    if (radius <= 0) continue;
+                    int hx = (int) Math.round(hole.u * bw);
+                    int hy = (int) Math.round(hole.v * bh);
+                    int hr = (int) Math.max(1, Math.round(radius));
+                    bg.fillOval(hx - hr, hy - hr, hr * 2, hr * 2);
+                }
+                bg.setComposite(java.awt.AlphaComposite.SrcOver);
+            }
+            bg.dispose();
+
+            //最后 0.8 秒整体淡出，保证完全消散
+            double fade = 1.0;
+            if (m.dragonDeathTime > 9.2) {
+                fade = Math.max(0, (10.0 - m.dragonDeathTime) / 0.8);
+            }
+            if (fade > 0) {
+                g2.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, (float) fade));
+                g2.drawImage(buffer, imageX, imageY + bodyBob, bw, bh, null);
+            }
+            g2.dispose();
+            return;
+        }
+
+        g2.drawImage(dragonSideWingFarFrames[frame], imageX, imageY + bodyBob, displayW, displayH, null);
+        g2.drawImage(dragonSideBodyFrames[frame], imageX, imageY + bodyBob, displayW, displayH, null);
+        g2.drawImage(dragonSideWingNearFrames[frame], imageX, imageY + bodyBob, displayW, displayH, null);
+        g2.dispose();
+    }
+
     //末影龙：直接用侧视渲染图上裁下来的部件拼装
     //头、颈、身、尾都来自同一张图，所以按原始 x 偏移摆回去就能接上
     private static void drawDragon(Graphics g, Mob m, int feetX, int feetY, int w, int h) {
+        if (dragonSideBodyFrames != null && dragonSideWingNearFrames != null
+                && dragonSideWingFarFrames != null) {
+            drawDragonSide(g, m, feetX, feetY, w);
+            return;
+        }
+
         if (dragonHead == null || dragonNeck == null || dragonBody == null
                 || dragonTail == null || dragonWing == null) {
             drawFallback(g, m, feetX, feetY, w, h);
@@ -1323,18 +1459,24 @@ public class MobRenderer {
         int sliceX = cx - sliceW / 2;
         int sliceY = feetY - (int) Math.round(DRAGON_FOOT_Y * scale);
 
+        //翅膀扇动的同一节拍；身体反向往上顶一下，翅膀本身不跟着身体走
+        double phase = m.walkPhase * DRAGON_DN_FLAP_RATE;
+        double t = 0.5 + 0.5 * Math.cos(phase);   // 0~1 来回
+        int bodyBob = (int) Math.round(-(t - 0.5) * 2 * sliceH * DRAGON_BODY_BOB);
+        int bodySliceY = sliceY + bodyBob;
+
         //===== 脖子带头上下摆动，尾巴也摆 =====
         double sway = Math.sin(m.walkPhase * DRAGON_SWAY_RATE) * DRAGON_SWAY_ANGLE;
         double swayRad = Math.toRadians(sway);
 
         //脖子根部：脖子这一片接身体的那一头
         int neckPivotX = sliceX + (int) Math.round(DRAGON_BODY_X * scale);
-        int neckPivotY = sliceY + (int) Math.round(sliceH * 0.45);
+        int neckPivotY = bodySliceY + (int) Math.round(sliceH * 0.45);
 
         //头原来画在哪，算出它的中心
         int headW = (int) Math.round(dragonHead.getWidth() * scale);
         double headCX = sliceX + (double) DRAGON_HEAD_X * scale + headW / 2.0;
-        double headCY = sliceY + sliceH / 2.0;
+        double headCY = bodySliceY + sliceH / 2.0;
 
         //把头的中心绕脖子根部转同样角度，头就跟着脖子走
         double hdx = headCX - neckPivotX;
@@ -1347,16 +1489,16 @@ public class MobRenderer {
 
         AffineTransform savedTail = g2.getTransform();
         g2.rotate(Math.toRadians(sway * DRAGON_TAIL_SWAY), tailPivotX, neckPivotY);
-        drawDragonPart(g2, dragonTail, sliceX, sliceY, DRAGON_TAIL_X, sliceH, scale);
+        drawDragonPart(g2, dragonTail, sliceX, bodySliceY, DRAGON_TAIL_X, sliceH, scale);
         g2.setTransform(savedTail);
 
-        //身体不动
-        drawDragonPart(g2, dragonBody, sliceX, sliceY, DRAGON_BODY_X, sliceH, scale);
+        //身体随着翅膀的节拍整体上下摆；头、脖子、尾巴跟着身体一起走
+        drawDragonPart(g2, dragonBody, sliceX, bodySliceY, DRAGON_BODY_X, sliceH, scale);
 
         //脖子：绕根部转
         AffineTransform savedNeck = g2.getTransform();
         g2.rotate(swayRad, neckPivotX, neckPivotY);
-        drawDragonPart(g2, dragonNeck, sliceX, sliceY, DRAGON_NECK_X, sliceH, scale);
+        drawDragonPart(g2, dragonNeck, sliceX, bodySliceY, DRAGON_NECK_X, sliceH, scale);
         g2.setTransform(savedNeck);
 
         //头：只跟着脖子移动位置，角度不变，始终目视前方
@@ -1366,9 +1508,7 @@ public class MobRenderer {
                 headW, sliceH, null);
 
         //下半截：顶边钉在根部，只改高度 —— 压缩 / 拉长，不旋转
-        double phase = m.walkPhase * DRAGON_DN_FLAP_RATE;
-        double t = 0.5 + 0.5 * Math.cos(phase);   // 0~1 来回
-
+        //翅膀用固定的 sliceY，不跟身体上下走；身体摆动只作用于上面那组部件
         //按范围在「最扁」和「最长」之间插值
         double sy = DRAGON_DN_SQUASH + t * (DRAGON_DN_STRETCH - DRAGON_DN_SQUASH);
 
@@ -1412,31 +1552,93 @@ public class MobRenderer {
         g2.dispose();
     }
 
-    //末影龙的分段判定箱：头、脖、身、尾各一个
-    //返回 {左, 上, 右, 下}，单位是格，和绘制用的是同一套换算
+    //死亡空洞在固定翅膀帧的实体像素里随机挑一点，保证落在身体或翅膀上
+    public static double[] randomDragonDeathHolePoint(java.util.Random random) {
+        if (dragonSideBodyFrames == null || dragonSideWingNearFrames == null
+                || dragonSideWingFarFrames == null) {
+            return new double[]{0.5, 0.5};
+        }
+
+        BufferedImage[] layers = {
+                dragonSideBodyFrames[DRAGON_DEATH_FRAME],
+                dragonSideWingNearFrames[DRAGON_DEATH_FRAME],
+                dragonSideWingFarFrames[DRAGON_DEATH_FRAME]
+        };
+
+        for (int attempt = 0; attempt < 200; attempt++) {
+            BufferedImage img = layers[random.nextInt(layers.length)];
+            if (img == null || img.getWidth() <= 0 || img.getHeight() <= 0) continue;
+
+            int x = random.nextInt(img.getWidth());
+            int y = random.nextInt(img.getHeight());
+            int alpha = (img.getRGB(x, y) >>> 24) & 0xff;
+            if (alpha > 24) {
+                return new double[]{x / (double) img.getWidth(), y / (double) img.getHeight()};
+            }
+        }
+        return new double[]{0.5, 0.5};
+    }
+
+    //龙的实际绘制外框，给轮廓描边留画布用（比碰撞箱宽很多）
+    public static double[] dragonVisualBounds(Mob m, int feetX, int feetY, int unit) {
+        int w = (int) Math.round(m.width() * unit);
+        int displayW = (int) Math.round(w * DRAGON_SIZE);
+        int displayH = (int) Math.round(displayW * (double) DRAGON_SIDE_H / DRAGON_SIDE_W);
+        int imageX = feetX - displayW / 2;
+        double y0 = displayH * (double) DRAGON_SIDE_Y0 / DRAGON_SIDE_H;
+        int imageY = feetY - (int) Math.round(y0);
+        return new double[]{imageX, imageY, displayW, displayH};
+    }
+
+    //把贴图坐标里的空洞中心换回世界坐标，给光束当起点
+    public static double[] dragonSpritePointToWorld(Mob m, double u, double v) {
+        double displayW = m.width() * DRAGON_SIZE;
+        double displayH = displayW * DRAGON_SIDE_H / DRAGON_SIDE_W;
+        double imageX = m.x - displayW / 2.0;
+        double imageY = m.y - displayH * DRAGON_SIDE_Y0 / DRAGON_SIDE_H;
+
+        double worldX = m.facingLeft
+                ? imageX + u * displayW
+                : imageX + (1.0 - u) * displayW;
+        double worldY = imageY + v * displayH;
+        return new double[]{worldX, worldY};
+    }
+
+    //末影龙的分段判定箱：头、脖、身、尾、翅膀
+    //返回 {左, 上, 右, 下}，单位是格，直接按新侧视贴图的像素范围换算
     public static double[][] dragonHitBoxes(Mob m) {
-        double scale = m.width() * DRAGON_SIZE / DRAGON_TOTAL_W;
+        double displayW = m.width() * DRAGON_SIZE;
+        double displayH = displayW * DRAGON_SIDE_H / DRAGON_SIDE_W;
+        double left = m.x - displayW / 2.0;
+        double top = m.y - displayH * DRAGON_SIDE_Y0 / DRAGON_SIDE_H;
 
-        double left = m.x - DRAGON_TOTAL_W * scale / 2;
-        double top = m.y - DRAGON_FOOT_Y * scale;
-        double sliceH = DRAGON_SLICE_H * scale;
-
-        //每段：起始 x、结束 x（原始像素），再加上纵向占切片的比例
+        //{左x, 上y, 右x, 下y}，贴图原始像素
         double[][] parts = {
-                {DRAGON_HEAD_X, DRAGON_NECK_X, 0.10, 0.40},   // 头
-                {DRAGON_NECK_X, DRAGON_BODY_X, 0.16, 0.52},   // 脖
-                {DRAGON_BODY_X, DRAGON_TAIL_X, 0.16, 0.66},   // 身
-                {DRAGON_TAIL_X, DRAGON_TOTAL_W, 0.24, 0.54},  // 尾
+                {43, 370, 239, 444},    // 头
+                {240, 326, 429, 457},   // 脖
+                {430, 318, 799, 539},   // 身
+                {800, 339, 998, 511},   // 尾
+                {324, 40, 765, 689},    // 两侧翅膀（整组）
         };
 
         double[][] boxes = new double[parts.length][];
 
         for (int i = 0; i < parts.length; i++) {
+            double x0 = parts[i][0];
+            double x1 = parts[i][2];
+
+            //朝右时整条龙会水平镜像，判定箱也要跟着换头尾
+            if (!m.facingLeft) {
+                double oldX0 = x0;
+                x0 = DRAGON_SIDE_W - x1;
+                x1 = DRAGON_SIDE_W - oldX0;
+            }
+
             boxes[i] = new double[]{
-                    left + parts[i][0] * scale,
-                    top + sliceH * parts[i][2],
-                    left + parts[i][1] * scale,
-                    top + sliceH * parts[i][3]
+                    left + x0 * displayW / DRAGON_SIDE_W,
+                    top + parts[i][1] * displayH / DRAGON_SIDE_H,
+                    left + x1 * displayW / DRAGON_SIDE_W,
+                    top + parts[i][3] * displayH / DRAGON_SIDE_H
             };
         }
 

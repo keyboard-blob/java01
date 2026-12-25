@@ -30,6 +30,9 @@ public class Fireball implements java.io.Serializable {
     //是谁放的火球，自己不会打到主人
     public Mob owner;
 
+    //末影龙的龙息火球：命中不直接炸，而是留下龙息云
+    public boolean dragon;
+
     public Fireball(double x, double y, double vx, double vy, boolean big, int damage) {
         this.x = x;
         this.y = y;

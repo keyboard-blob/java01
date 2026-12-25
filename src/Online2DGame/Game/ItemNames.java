@@ -78,6 +78,11 @@ public final class ItemNames {
             case GameMap.NETHER_BRICKS: return "下界砖块";
             case GameMap.NETHER_BRICK_STAIRS: return "下界砖楼梯";
             case GameMap.NETHER_BRICK_FENCE: return "下界砖围栏";
+    case GameMap.OAK_FENCE: return "橡木围栏";
+    case GameMap.BIRCH_FENCE: return "桦木围栏";
+    case GameMap.COBBLESTONE_WALL: return "圆石墙";
+    case GameMap.GLASS: return "玻璃";
+    case GameMap.WHITE_CARPET: return "羊毛地毯";
             case GameMap.NETHER_QUARTZ_ORE: return "下界石英矿";
             case GameMap.QUARTZ_BLOCK: return "下界石英块";
             case GameMap.GLOWSTONE: return "萤石";
@@ -86,6 +91,21 @@ public final class ItemNames {
             case GameMap.BEDROCK: return "基岩";
             case GameMap.CRYING_OBSIDIAN: return "哭泣的黑曜石";
             case GameMap.DRIED_GHAST: return "干燥的恶魂";
+            case GameMap.RED_BED: return "红色床";
+            case GameMap.RED_BED_HEAD: return "红色床";
+            case GameMap.TNT: return "TNT";
+            case GameMap.OAK_STAIRS: return "橡木楼梯";
+            case GameMap.BIRCH_STAIRS: return "桦木楼梯";
+            case GameMap.COBBLESTONE_STAIRS: return "圆石楼梯";
+            case GameMap.DEEPSLATE_STAIRS: return "深板岩楼梯";
+            case GameMap.OAK_SLAB: return "橡木台阶";
+            case GameMap.BIRCH_SLAB: return "桦木台阶";
+            case GameMap.COBBLESTONE_SLAB: return "圆石台阶";
+            case GameMap.DEEPSLATE_SLAB: return "深板岩台阶";
+            case GameMap.NETHER_BRICK_SLAB: return "下界砖台阶";
+            case GameMap.END_STONE: return "末地石";
+            case GameMap.IRON_BARS: return "铁栏杆";
+            case GameMap.END_CRYSTAL: return "末地水晶";
 
             case GameMap.stick: return "木棍";
             case GameMap.wooden_pickaxe: return "木镐";
@@ -226,6 +246,8 @@ public final class ItemNames {
             case GameMap.SPLASH_POTION_FIRE_RESISTANCE: return "喷溅型抗火药水";
             case GameMap.ENCHANTED_BOOK: return "附魔书";
             case GameMap.GLASS_BOTTLE: return "玻璃瓶";
+    case GameMap.DRAGON_BREATH: return "龙息";
+    case GameMap.DRAGON_DEATH_PREVIEW: return "末影龙死亡动画预览";
             case GameMap.BLAZE_POWDER: return "烈焰粉";
             case GameMap.ENDER_EYE: return "末影之眼";
             default: return "未知物品";

@@ -33,6 +33,11 @@ public class MainMenuPanel extends MenuPanel {
         box.add(netherPreview);
         box.add(Box.createVerticalStrut(12));
 
+        JButton endPreview = button("末地预览（临时）");
+        endPreview.addActionListener(e -> GameApp.startEndPreview());
+        box.add(endPreview);
+        box.add(Box.createVerticalStrut(12));
+
         JButton settings = button("设置");
         settings.addActionListener(e -> GameApp.showSettings());
         box.add(settings);

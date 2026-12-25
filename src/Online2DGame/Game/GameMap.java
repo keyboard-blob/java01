@@ -14,8 +14,14 @@ public class GameMap implements java.io.Serializable {
     //这张图是不是下界；旧存档里没有这个字段，读进来默认 false
     private boolean nether;
 
+    //末地维度；旧存档没有这个字段，默认 false
+    private boolean end;
+
     //下界预览的出生列，-1 表示还没找过
     private int netherSpawnX = -1;
+
+    //末地出生列，中央祭坛旁边
+    private int endSpawnX = -1;
 
     //下界堡垒的范围和桥面高度，用来让堡垒里刷对应的怪
     private int netherFortressMinX = -1;
@@ -24,6 +30,12 @@ public class GameMap implements java.io.Serializable {
 
     //堡垒里真正生成出来的箱子；旧存档没有这份标记，就按堡垒范围和桥面高度兜底
     private java.util.Set<Long> fortressChests = new java.util.HashSet<>();
+
+    //床两半的相对方向只在放下时记一次，避免旁边再放别的床时被临时接上
+    private java.util.Map<Long, Integer> bedPartnerDx = new java.util.HashMap<>();
+
+    //半砖在格子里是下半、上半还是双半
+    private java.util.Map<Long, Integer> slabStates = new java.util.HashMap<>();
     //每一列的地表高度，画图时按深度压暗要用
     private int[] surfaceHig;
 
@@ -176,11 +188,75 @@ public class GameMap implements java.io.Serializable {
     public static final int CRYING_OBSIDIAN = 77;
     public static final int DRIED_GHAST = 78;
 
+    //床分脚和头两格；TNT 是普通的可放置方块
+    public static final int RED_BED = 79;
+    public static final int RED_BED_HEAD = 80;
+    public static final int TNT = 81;
+
+    //橡木、桦木、圆石、深板岩楼梯
+    public static final int OAK_STAIRS = 82;
+    public static final int BIRCH_STAIRS = 83;
+    public static final int COBBLESTONE_STAIRS = 84;
+    public static final int DEEPSLATE_STAIRS = 85;
+
+    //半砖：每种材料一个编号，上半/下半/双半砖记在格子状态里
+    public static final int OAK_SLAB = 86;
+    public static final int BIRCH_SLAB = 87;
+    public static final int COBBLESTONE_SLAB = 88;
+    public static final int DEEPSLATE_SLAB = 89;
+    public static final int NETHER_BRICK_SLAB = 90;
+
+    //末地会用到的方块
+    public static final int END_STONE = 91;
+    public static final int IRON_BARS = 92;
+    public static final int END_CRYSTAL = 93;
+
+    //木围栏和圆石墙，和铁栏杆/下界砖围栏一样是连接型透明方块
+    public static final int OAK_FENCE = 94;
+    public static final int BIRCH_FENCE = 95;
+    public static final int COBBLESTONE_WALL = 96;
+    public static final int GLASS = 97;
+    public static final int WHITE_CARPET = 98;
+
+    public static final int SLAB_BOTTOM = 0;
+    public static final int SLAB_TOP = 1;
+    public static final int SLAB_DOUBLE = 2;
+
     //方块编号的末尾，超过它就不是方块
-    public static final int LAST_BLOCK = DRIED_GHAST;
+    public static final int LAST_BLOCK = WHITE_CARPET;
+
+    public static boolean isStairsBlock(int block) {
+        return block == NETHER_BRICK_STAIRS || block == OAK_STAIRS
+                || block == BIRCH_STAIRS || block == COBBLESTONE_STAIRS
+                || block == DEEPSLATE_STAIRS;
+    }
+
+    public static boolean isSlabBlock(int block) {
+        return block >= OAK_SLAB && block <= NETHER_BRICK_SLAB;
+    }
+
+    public static boolean isWoodStairsOrSlab(int block) {
+        return block == OAK_STAIRS || block == BIRCH_STAIRS
+                || block == OAK_SLAB || block == BIRCH_SLAB;
+    }
+
+    //有两格高判定的围栏和石墙；铁栏杆只占一格
+    public static boolean isFenceOrWallBlock(int block) {
+        return block == NETHER_BRICK_FENCE || block == OAK_FENCE
+                || block == BIRCH_FENCE || block == COBBLESTONE_WALL;
+    }
+
+    //需要画成“柱子+横栏”的围栏/石墙；铁栏杆还是用自己的铁栏杆贴图
+    public static boolean isFencePostBlock(int block) {
+        return block == NETHER_BRICK_FENCE || block == OAK_FENCE
+                || block == BIRCH_FENCE || block == COBBLESTONE_WALL;
+    }
 
     //下界环境光的最低亮度
     public static final int NETHER_MIN_LIGHT = 8;
+    //原版末地环境光 0.25；光照图里用环境光兜底，不再把光照等级硬抬到4级
+    public static final double END_AMBIENT_LIGHT = 0.25;
+    public static final int END_MIN_LIGHT = 0;
 
     //物品和工具从 100 起，同样一个挨一个
     public static final int stick = 100;
@@ -319,6 +395,8 @@ public class GameMap implements java.io.Serializable {
     public static final int GLASS_BOTTLE = 236;
     public static final int BLAZE_POWDER = 237;
     public static final int ENDER_EYE = 238;
+    public static final int DRAGON_BREATH = 239;
+    public static final int DRAGON_DEATH_PREVIEW = 240;
 
     //四套基础护甲，头盔、胸甲、护腿、靴子
     public static final int copper_helmet = 138;
@@ -372,6 +450,19 @@ public class GameMap implements java.io.Serializable {
         int toX = Math.min(map.length - 1, centerX + radius);
         int fromY = Math.max(0, centerY - radius);
         int toY = Math.min(height - 1, centerY + radius);
+
+        //下界不留水：老存档里要是带着水，也趁这个 tick 直接清掉
+        if (nether) {
+            for (int x = fromX; x <= toX; x++) {
+                for (int y = fromY; y <= toY; y++) {
+                    for (int layer : PLAYABLE_LAYERS) {
+                        if (map[x][y][layer] == WATER) setBlock(x, y, layer, AIR);
+                    }
+                }
+            }
+            waterQueue.clear();
+            return;
+        }
 
         //每层各跑一遍，最外边那层也流
         for (int layer : PLAYABLE_LAYERS) {
@@ -1346,12 +1437,23 @@ public class GameMap implements java.io.Serializable {
     }
 
     public GameMap(int mapWidth, int mapHeigh, BiConsumer<Integer, String> progress, boolean nether) {
-        report(progress, 2, nether ? "正在铺下界地形..." : "正在铺地形...");
+        this(mapWidth, mapHeigh, progress, nether, false);
+    }
+
+    public GameMap(int mapWidth, int mapHeigh, BiConsumer<Integer, String> progress,
+                   boolean nether, boolean end) {
+        report(progress, 2, end ? "正在铺末地地形..." : (nether ? "正在铺下界地形..." : "正在铺地形..."));
 
         map = new int[mapWidth][mapHeigh][LAYER_COUNT];
         waterLevel = new int[mapWidth][mapHeigh][LAYER_COUNT];
         light = new int[mapWidth][mapHeigh];
         this.nether = nether;
+        this.end = end;
+
+        if (end) {
+            generateEnd(progress);
+            return;
+        }
 
         if (nether) {
             generateNether(progress);
@@ -1492,6 +1594,291 @@ public class GameMap implements java.io.Serializable {
 
     //=====下界荒地生成=====
     //下界没有天空，地形是洞顶+地面+中间空腔；layers 按同一张底图做垂直错位
+    //末地主岛：只有 4/0/1/2 层有岛，最远的 3 层留空；中央祭坛和最外层留空
+    private void generateEnd(BiConsumer<Integer, String> progress) {
+        int width = map.length;
+        int height = map[0].length;
+        int centerX = width / 2;
+        int radius = Math.min(100, Math.min(centerX - 6, width - centerX - 6));
+        int baseTop = height / 2 - 9;
+        int[] topY = new int[width];
+        int[] bottomY = new int[width];
+        surfaceHig = new int[width];
+
+        for (int x = 0; x < width; x++) {
+            topY[x] = baseTop;
+            bottomY[x] = baseTop;
+            surfaceHig[x] = baseTop;
+        }
+
+        report(progress, 20, "正在铺末地石...");
+
+        Random rand = new Random();
+
+        //中心最高，顶面用三次方往两边压低：中间一大片接近水平，外圈才变陡。
+        //中心的厚度 35，边缘只剩 3；32 格厚度差里，12 格从顶面降下去，
+        //剩下 20 格让底面收，底面仍比顶面的陡坡缓。
+        for (int x = centerX - radius; x <= centerX + radius; x++) {
+            int dx = x - centerX;
+            double u = Math.abs(dx) / (double) radius;
+            double u2 = u * u;
+            double u3 = u2 * u;
+
+            int topDrop = (int) Math.round(12.0 * u3);
+            int thickness = 3 + (int) Math.round(32.0 * (1.0 - u2));
+
+            topY[x] = baseTop + topDrop;
+            bottomY[x] = topY[x] + thickness - 1;
+            surfaceHig[x] = topY[x];
+        }
+
+        int groundY = baseTop;
+
+        //主岛实体铺在 0/1/2 层；1、2 层偶尔整体错低一格，像下界那样有层差。
+        //只在顶面、底面都平的地方换层高，避免局部突然出现两格台阶。
+        int[] shift1 = new int[width];
+        int[] shift2 = new int[width];
+        for (int layer = 1; layer <= 2; layer++) {
+            int[] shift = layer == 1 ? shift1 : shift2;
+            int current = 0;
+
+            for (int x = centerX - radius; x <= centerX + radius; x++) {
+                boolean flat = x > centerX - radius
+                        && topY[x] == topY[x - 1]
+                        && bottomY[x] == bottomY[x - 1];
+
+                if (Math.abs(x - centerX) <= 4) {
+                    current = 0;
+                } else if (flat) {
+                    if (current == 1) {
+                        if (rand.nextDouble() < 0.5) current = 0;
+                    } else if (rand.nextDouble() < 0.12) {
+                        current = 1;
+                    }
+                }
+                shift[x] = current;
+            }
+        }
+
+        for (int x = centerX - radius; x <= centerX + radius; x++) {
+            for (int y = topY[x]; y <= bottomY[x]; y++) {
+                map[x][y][0] = END_STONE;
+                map[x][y + shift1[x]][1] = END_STONE;
+                map[x][y + shift2[x]][2] = END_STONE;
+            }
+        }
+
+        //第 4 层不再整片复制主岛，只在岛中间零星铺一些小片，增加前后景深。
+        for (int i = 0; i < 18; i++) {
+            int cx = centerX - 45 + rand.nextInt(91);
+            int top = topY[cx];
+            int bottom = bottomY[cx];
+
+            int rx = 2 + rand.nextInt(4);
+            int ry = 1 + rand.nextInt(3);
+            int cy = top + 1 + rand.nextInt(Math.max(1, (bottom - top) / 2));
+
+            for (int dx = -rx; dx <= rx; dx++) {
+                int x = cx + dx;
+                if (x < centerX - radius || x > centerX + radius) continue;
+
+                for (int dy = -ry; dy <= ry; dy++) {
+                    double nx = dx / (double) rx;
+                    double ny = dy / (double) ry;
+                    if (nx * nx + ny * ny > 1.0) continue;
+
+                    int y = cy + dy;
+                    if (y < topY[x] || y > bottomY[x]) continue;
+
+                    //别把祭坛中间糊住
+                    if (Math.abs(x - centerX) <= 3 && y >= groundY - 2 && y <= groundY + 6) {
+                        continue;
+                    }
+                    map[x][y][GameMap.OUTER_LAYER] = END_STONE;
+                }
+            }
+        }
+
+        //出生点放到主岛旁边：和岛边隔 5 格空地，再铺一个 4×4 的黑曜石平台。
+        //平台占 4 个 x 和 4 个 z 层，和主岛边缘同高；第 4 层只算一小片。
+        int spawnPlatformY = topY[centerX + radius];
+        int platformLeft = centerX + radius + 6;
+        int[] platformLayers = {0, 1, 2, GameMap.OUTER_LAYER};
+        for (int x = platformLeft; x < platformLeft + 4; x++) {
+            for (int layer : platformLayers) {
+                map[x][spawnPlatformY][layer] = OBSIDIAN;
+            }
+            surfaceHig[x] = spawnPlatformY;
+        }
+        endSpawnX = platformLeft + 1;
+
+        report(progress, 55, "正在立末地祭坛...");
+
+        int[] zOrder = LAYER_ORDER_NEAR_TO_FAR;
+
+        //5x5 传送门框：用全部 5 层 z 轴，去掉四个角；中心 3x3 留空
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int layer = zOrder[dz + 2];
+                if (Math.abs(dx) == 2 && Math.abs(dz) == 2) {
+                    map[centerX + dx][groundY][layer] = AIR;
+                    continue;
+                }
+                if (Math.abs(dx) != 2 && Math.abs(dz) != 2) continue;
+                map[centerX + dx][groundY][layer] = BEDROCK;
+            }
+        }
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int layer = zOrder[dz + 2];
+                map[centerX + dx][groundY][layer] = AIR;
+            }
+        }
+
+        //柱子下面的 3x3 基岩平台
+        int platformY = groundY + 1;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int layer = zOrder[dz + 2];
+                map[centerX + dx][platformY][layer] = BEDROCK;
+            }
+        }
+
+        //中央 3 格高基岩柱，最低一格和地面同高
+        for (int y = groundY - 2; y <= groundY; y++) {
+            map[centerX][y][1] = BEDROCK;
+        }
+
+        report(progress, 78, "正在竖黑曜石柱...");
+
+        //9 根柱子：最外 2 根固定 1 层；往里逐组拆分，让 4/1/2 各 3 根
+        int[] pillarOffset = {-190, -150, -110, -65, 25, 65, 110, 150, 190};
+        int[] pillarX = new int[pillarOffset.length];
+        for (int i = 0; i < pillarOffset.length; i++) {
+            //柱子只放在中间平坦区域，外圈陡坡基本不放
+            pillarX[i] = centerX + (int) Math.round(pillarOffset[i] * radius * 0.56 / 200.0);
+        }
+        int[] pillarLayer = new int[9];
+        pillarLayer[0] = 1;
+        pillarLayer[8] = 1;
+
+        if (rand.nextBoolean()) {
+            pillarLayer[1] = 1;
+            pillarLayer[7] = 2;
+        } else {
+            pillarLayer[1] = 2;
+            pillarLayer[7] = 1;
+        }
+        if (rand.nextBoolean()) {
+            pillarLayer[2] = 2;
+            pillarLayer[6] = 4;
+        } else {
+            pillarLayer[2] = 4;
+            pillarLayer[6] = 2;
+        }
+
+        int[] inner = {2, 4, 4};
+        for (int i = inner.length - 1; i > 0; i--) {
+            int j = rand.nextInt(i + 1);
+            int t = inner[i];
+            inner[i] = inner[j];
+            inner[j] = t;
+        }
+        pillarLayer[3] = inner[0];
+        pillarLayer[4] = inner[1];
+        pillarLayer[5] = inner[2];
+
+        boolean[] caged = new boolean[9];
+        int cageA = rand.nextInt(9);
+        int cageB;
+        do {
+            cageB = rand.nextInt(9);
+        } while (cageB == cageA);
+        caged[cageA] = true;
+        caged[cageB] = true;
+
+        for (int i = 0; i < pillarX.length; i++) {
+            int x = pillarX[i];
+            if (x < 2 || x >= width - 2) continue;
+
+            int layer = pillarLayer[i];
+            int baseY = topY[x];
+            if (layer == 1) {
+                baseY += shift1[x];
+            } else if (layer == 2) {
+                baseY += shift2[x];
+            }
+            int pillarHeight = 10 + rand.nextInt(11);
+            int topRowY = baseY - pillarHeight + 1;
+
+            //第 4 层是零星小片，柱子底下补一小块同样的末地石；别让柱子悬空
+            if (layer == GameMap.OUTER_LAYER) {
+                for (int bx = x - 1; bx <= x + 1; bx++) {
+                    for (int by = baseY; by <= baseY + 2; by++) {
+                        if (by >= topY[bx] && by <= bottomY[bx]) {
+                            map[bx][by][GameMap.OUTER_LAYER] = END_STONE;
+                        }
+                    }
+                }
+            }
+
+            for (int bx = x - 1; bx <= x + 1; bx++) {
+                for (int y = topRowY; y <= baseY; y++) {
+                    map[bx][y][layer] = OBSIDIAN;
+                }
+            }
+
+            int bedrockY = topRowY - 1;
+            map[x][bedrockY][layer] = BEDROCK;
+            map[x][bedrockY - 1][layer] = END_CRYSTAL;
+
+            if (caged[i]) {
+                for (int y = bedrockY - 1; y <= bedrockY; y++) {
+                    map[x - 1][y][layer] = IRON_BARS;
+                    map[x + 1][y][layer] = IRON_BARS;
+                }
+            }
+        }
+
+        report(progress, 100, "末地地形生成完成");
+        moveEndTopBlocksToLayer0();
+    }
+
+    //末地柱顶的基岩、水晶、铁栏杆都归到玩家能直接挖的第 0 层
+    public void moveEndTopBlocksToLayer0() {
+        if (!isEnd()) return;
+
+        int width = map.length;
+        int height = map[0].length;
+
+        //先挪柱顶水晶和铁栏杆
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                for (int layer = 1; layer < LAYER_COUNT; layer++) {
+                    int block = map[x][y][layer];
+                    if (block != END_CRYSTAL && block != IRON_BARS) continue;
+
+                    map[x][y][0] = block;
+                    map[x][y][layer] = AIR;
+                }
+            }
+        }
+
+        //只挪柱子上的基岩：它正下方那格还是黑曜石，祭坛周围的基岩不动
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y + 1 < height; y++) {
+                for (int layer = 1; layer < LAYER_COUNT; layer++) {
+                    if (map[x][y][layer] != BEDROCK) continue;
+                    if (map[x][y + 1][layer] != OBSIDIAN) continue;
+
+                    map[x][y][0] = BEDROCK;
+                    map[x][y][layer] = AIR;
+                }
+            }
+        }
+    }
+
     private void generateNether(BiConsumer<Integer, String> progress) {
         int width = map.length;
         int height = map[0].length;
@@ -2899,8 +3286,9 @@ public class GameMap implements java.io.Serializable {
     public int getLight(int x, int y) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return 15;
         int level = light[x][y];
-        //下界没有天光，最低亮度固定为 8 级
+        //下界没有天光，最低亮度固定为 8 级；末地最低等级不抬，环境光 0.25 由渲染层兜底
         if (nether && level < NETHER_MIN_LIGHT) return NETHER_MIN_LIGHT;
+        if (end && level < END_MIN_LIGHT) return END_MIN_LIGHT;
         return level;
     }
 
@@ -2985,6 +3373,24 @@ public class GameMap implements java.io.Serializable {
 
     //楼梯默认朝右，放的时候玩家朝左就翻成朝左
     private java.util.Set<Long> flippedStairs = new java.util.HashSet<>();
+    private java.util.Set<Long> invertedStairs = new java.util.HashSet<>();
+
+    public boolean isStairsInverted(int x, int y, int layer) {
+        if (invertedStairs == null || x < 0 || y < 0
+                || x >= map.length || y >= map[0].length) return false;
+        return invertedStairs.contains(leafKey(x, y, layer));
+    }
+
+    public void setStairsInverted(int x, int y, int layer, boolean inverted) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (!isStairsBlock(map[x][y][layer])) return;
+
+        if (invertedStairs == null) invertedStairs = new java.util.HashSet<>();
+        long key = leafKey(x, y, layer);
+
+        if (inverted) invertedStairs.add(key);
+        else invertedStairs.remove(key);
+    }
 
     public boolean isStairsFlipped(int x, int y, int layer) {
         if (flippedStairs == null || x < 0 || y < 0
@@ -2994,7 +3400,7 @@ public class GameMap implements java.io.Serializable {
 
     public void setStairsFlipped(int x, int y, int layer, boolean flipped) {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
-        if (map[x][y][layer] != NETHER_BRICK_STAIRS) return;
+        if (!isStairsBlock(map[x][y][layer])) return;
 
         if (flippedStairs == null) flippedStairs = new java.util.HashSet<>();
         long key = leafKey(x, y, layer);
@@ -3177,6 +3583,37 @@ public class GameMap implements java.io.Serializable {
         return nether;
     }
 
+    public boolean isEnd() {
+        return end;
+    }
+
+    public int getEndSpawnX() {
+        return endSpawnX;
+    }
+
+    //末地中央祭坛最上面的基岩；龙蛋就放在它上面一格
+    public int getEndAltarTopY() {
+        if (!isEnd()) return -1;
+        int x = map.length / 2;
+        for (int y = 0; y < map[0].length; y++) {
+            for (int layer = 0; layer < LAYER_COUNT; layer++) {
+                if (map[x][y][layer] == BEDROCK) return y;
+            }
+        }
+        return -1;
+    }
+
+    public int getEndAltarTopLayer() {
+        if (!isEnd()) return 0;
+        int x = map.length / 2;
+        for (int y = 0; y < map[0].length; y++) {
+            for (int layer = 0; layer < LAYER_COUNT; layer++) {
+                if (map[x][y][layer] == BEDROCK) return layer;
+            }
+        }
+        return 0;
+    }
+
     public int getNetherSpawnX() {
         return netherSpawnX;
     }
@@ -3187,6 +3624,38 @@ public class GameMap implements java.io.Serializable {
 
     private static long fortressChestKey(int x, int y) {
         return ((long) x << 32) | (y & 0xffffffffL);
+    }
+
+    private static long bedKey(int x, int y, int layer) {
+        return ((long) x << 32) | ((long) (y & 0xffff) << 8) | (layer & 0xff);
+    }
+
+    public int getSlabState(int x, int y, int layer) {
+        if (slabStates == null) return SLAB_BOTTOM;
+        Integer state = slabStates.get(leafKey(x, y, layer));
+        return state == null ? SLAB_BOTTOM : state;
+    }
+
+    public void setSlabState(int x, int y, int layer, int state) {
+        if (!isSlabBlock(map[x][y][layer])) return;
+        if (slabStates == null) slabStates = new java.util.HashMap<>();
+        slabStates.put(leafKey(x, y, layer), state);
+    }
+
+    public void setBedPair(int footX, int footY, int headX, int headY, int layer) {
+        if (bedPartnerDx == null) bedPartnerDx = new java.util.HashMap<>();
+        bedPartnerDx.put(bedKey(footX, footY, layer), headX - footX);
+        bedPartnerDx.put(bedKey(headX, headY, layer), footX - headX);
+    }
+
+    public int getBedPartnerDx(int x, int y, int layer) {
+        if (bedPartnerDx == null) return 0;
+        Integer dx = bedPartnerDx.get(bedKey(x, y, layer));
+        return dx == null ? 0 : dx;
+    }
+
+    public void clearBedCell(int x, int y, int layer) {
+        if (bedPartnerDx != null) bedPartnerDx.remove(bedKey(x, y, layer));
     }
 
     public boolean isNetherFortressChest(int x, int y, int layer) {
@@ -3220,6 +3689,9 @@ public class GameMap implements java.io.Serializable {
     }
 
     public void setBlock(int x, int y, int z, int blockType) {
+        //下界没有水：水一放进来就直接化成空气
+        if (nether && blockType == WATER) blockType = AIR;
+
         //光照要跟着变
         lightDirty = true;
         if (x >= 0 && y >= 0 && x < map.length && y < map[0].length && z >= 0 && z < map[0][0].length) {
@@ -3229,6 +3701,8 @@ public class GameMap implements java.io.Serializable {
             if (openTrapdoors != null) openTrapdoors.remove(leafKey(x, y, z));
             //旧位置的楼梯朝向也清掉
             if (flippedStairs != null) flippedStairs.remove(leafKey(x, y, z));
+            if (invertedStairs != null) invertedStairs.remove(leafKey(x, y, z));
+            if (slabStates != null) slabStates.remove(leafKey(x, y, z));
 
             //换成不是水的东西，等级跟着归零
             if (blockType != WATER) waterLevel[x][y][z] = 0;
@@ -3242,11 +3716,14 @@ public class GameMap implements java.io.Serializable {
 
         copy.map = copy3D(map);
         copy.nether = nether;
+        copy.end = end;
         copy.netherSpawnX = netherSpawnX;
+        copy.endSpawnX = endSpawnX;
         copy.netherFortressMinX = netherFortressMinX;
         copy.netherFortressMaxX = netherFortressMaxX;
         copy.netherFortressDeckY = netherFortressDeckY;
         copy.fortressChests = fortressChests == null ? null : new java.util.HashSet<>(fortressChests);
+        copy.bedPartnerDx = bedPartnerDx == null ? null : new java.util.HashMap<>(bedPartnerDx);
         copy.surfaceHig = surfaceHig == null ? null : surfaceHig.clone();
         copy.deepslateTop = deepslateTop == null ? null : deepslateTop.clone();
         copy.light = copy2D(light);
@@ -3266,6 +3743,8 @@ public class GameMap implements java.io.Serializable {
         copy.cropStage.putAll(cropStage);
         if (openTrapdoors != null) copy.openTrapdoors.addAll(openTrapdoors);
         if (flippedStairs != null) copy.flippedStairs.addAll(flippedStairs);
+        if (invertedStairs != null) copy.invertedStairs.addAll(invertedStairs);
+        if (slabStates != null) copy.slabStates.putAll(slabStates);
         copy.decayedLeaves.addAll(copyIntLists(decayedLeaves));
         copy.skyLight = skyLight;
 

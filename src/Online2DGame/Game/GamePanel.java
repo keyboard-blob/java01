@@ -23,9 +23,26 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private int mapWidth = 2000;
     private int mapHeigh = 319;
     private int blockSize = 30;
+    private static final int[] ZOOM_BLOCK_SIZES = {30, 20, 15};
+    private int zoomIndex = 0;
+    //末地有龙时把视口拉远 1.5 倍，并让玩家在屏幕底部往上 12 格
+    private static final double DRAGON_VIEW_ZOOM = 1.5;
+    private static final double DRAGON_CAMERA_BOTTOM = 12.0;
+    private static final double DRAGON_PERCH_LIFT = 4.5;
+    //栖息阶段整体缩短 25%
+    private static final double DRAGON_PERCH_TIME_SCALE = 0.75;
+    //冲刺：起步慢、逐渐加速；先把玩家位置追踪一小段，再锁定目标
+    private static final double DRAGON_CHARGE_ACCEL_TIME = 0.9;
+    private static final double DRAGON_CHARGE_TRACK_TIME = 0.85;
+    private static final double DRAGON_CHARGE_START_SPEED = 6.0;
+    private static final double DRAGON_CHARGE_MAX_SPEED = 42.0;
+    private static final double DRAGON_CHARGE_GLIDE_TIME = 1.5;
+    private static final double DRAGON_DEATH_HEIGHT_ABOVE_ALTAR = 12.0;
+    private boolean dragonViewActive = false;
     private int playerWidth = (int) (0.5 * blockSize);
     private int playerHeight = (int) (1.9 * blockSize);
     private int breakTargetX = -1;
+    private boolean breakTargetTop = false;
     private int breakTargetY = -1;
     private int selectedSlot = 0;
 
@@ -159,8 +176,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     //各种小粒子，撒骨粉、挖方块都用它
     private final java.util.List<Particle> particles = new java.util.ArrayList<>();
 
+    //末影龙死亡时射出的光
+    private final java.util.List<DragonDeathRay> dragonDeathRays = new java.util.ArrayList<>();
+
     //场上飞着的火球
     private final java.util.List<Fireball> fireballs = new java.util.ArrayList<>();
+
+    //末影龙吐出来的龙息云
+    private final java.util.List<DragonBreathCloud> dragonBreathClouds = new java.util.ArrayList<>();
+    //末地水晶方块缓存；破坏水晶时清空重数
+    private int endCrystalCount = -1;
+    private final java.util.List<int[]> endCrystalPositions = new java.util.ArrayList<>();
 
     //场上飞着的箭
     private final java.util.List<Arrow> arrows = new java.util.ArrayList<>();
@@ -192,6 +218,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //正在下坠的沙子
     private final java.util.List<FallingSand> fallingSands = new java.util.ArrayList<>();
+
+    //已经点燃的 TNT 实体
+    private final java.util.List<PrimedTnt> primedTnts = new java.util.ArrayList<>();
+
+    //屏幕上的操作提示（离床太远、周围有怪物等）
+    private String actionMessage = "";
+    private double actionMessageTime = 0;
 
     //沙子下落的重力，还有最快能多快
     private static final double SAND_GRAVITY = 0.008;
@@ -431,11 +464,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //F 键按住时只触发一次
     private boolean fHeld = false;
+    private boolean mHeld = false;
 
     //天空
     private static final Color SKY_BLUE = new Color(135, 206, 235);
     //夜晚的天空色
     private static final Color SKY_NIGHT = new Color(12, 16, 34);
+    //末地雾色，和原版 dimension_type/the_end.json 的 fog_color 一致
+    private static final Color END_FOG = new Color(24, 19, 24);
     //一整天多少秒（现实时间），原版是 24 分钟
     private static final double DAY_LENGTH = 1440;
     //当前时间进度 0~1，0 是清晨
@@ -524,8 +560,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //出生点贴到地表上，别从半空往下掉
             setSpawnOnGround();
 
-            //下界预览先不放原版生物，地形确认完再接刷怪
-            if (!gameMap.isNether()) spawnMobs();
+            //下界和末地预览先不放原版生物，地形确认完再接刷怪
+            if (!gameMap.isNether() && !gameMap.isEnd()) spawnMobs();
             giveStarterItems();
         } else {
             applySave(save);
@@ -563,23 +599,29 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //新开局的初始物品
     private void giveStarterItems() {
-//        hotbar[0]=new ItemStack(GameMap.OBSIDIAN,64);
-//        hotbar[1]=new ItemStack(GameMap.FLINT_AND_STEEL,64);
-//        hotbar[2]=new ItemStack(GameMap.STONE,64);
-//        hotbar[3]=new ItemStack(GameMap.diamond_pickaxe,64);
-//        hotbar[4]=new ItemStack(GameMap.diamond_shovel,1);
-//        hotbar[5]=new ItemStack(GameMap.diamond_axe,1);
-//        hotbar[6]=new ItemStack(GameMap.WHEAT_SEEDS,64);
-//        hotbar[7]=new ItemStack(GameMap.GRAVEL,64);
-//        hotbar[8]=new ItemStack(GameMap.COAL,64);
-//
+        hotbar[0]=new ItemStack(GameMap.RED_BED,64);
+        hotbar[1]=new ItemStack(GameMap.FLINT_AND_STEEL,64);
+        hotbar[2]=new ItemStack(GameMap.TNT,64);
+        hotbar[3]=new ItemStack(GameMap.COOKED_BEEF,64);
+        hotbar[4]=new ItemStack(GameMap.ENDER_PEARL,64);
+        hotbar[5]=new ItemStack(GameMap.SPAWN_ENDER_DRAGON,1);
+        hotbar[6]=new ItemStack(GameMap.GLASS_BOTTLE,64);
+        hotbar[7]=new ItemStack(GameMap.diamond_sword,1);
+        hotbar[8]=new ItemStack(GameMap.BOW,1);
+
 //        //背包第一排放刷怪蛋，快捷栏已经满了
-//        storage[3]=new ItemStack(GameMap.SPAWN_CHICKEN,16);
-//        storage[4]=new ItemStack(GameMap.SPAWN_ZOMBIE,16);
-//        storage[5]=new ItemStack(GameMap.SPAWN_SKELETON,16);
-//        storage[6]=new ItemStack(GameMap.SPAWN_CREEPER,16);
-//        storage[7]=new ItemStack(GameMap.SPAWN_SPIDER,16);
-//        storage[8]=new ItemStack(GameMap.SPAWN_PIGLIN,16);
+        storage[3]=new ItemStack(GameMap.diamond_helmet,1);
+        storage[4]=new ItemStack(GameMap.diamond_boots,1);
+        storage[5]=new ItemStack(GameMap.diamond_chestplate,1);
+        storage[6]=new ItemStack(GameMap.diamond_leggings,1);
+        storage[7]=new ItemStack(GameMap.ARROW,64);
+        storage[8]=new ItemStack(GameMap.ARROW,64);
+        storage[9]=new ItemStack(GameMap.OAK_FENCE,64);
+        storage[10]=new ItemStack(GameMap.DRAGON_DEATH_PREVIEW,1);
+        storage[11]=new ItemStack(GameMap.BIRCH_FENCE,64);
+        storage[12]=new ItemStack(GameMap.COBBLESTONE_WALL,64);
+        storage[13]=new ItemStack(GameMap.GLASS,64);
+        storage[14]=new ItemStack(GameMap.WHITE_CARPET,64);
 //        storage[9]=new ItemStack(GameMap.SPAWN_ENDERMAN,16);
 //        storage[10]=new ItemStack(GameMap.SPAWN_WITHER_SKELETON,16);
 //        storage[11]=new ItemStack(GameMap.SPAWN_SHULKER,16);
@@ -597,6 +639,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //旧存档只有四层，补上最外边那层空的
         if (gameMap != null) {
             gameMap.ensureLayerCount();
+            //旧末地存档里柱顶的基岩/水晶/铁栏杆也挪到第 0 层
+            if (gameMap.isEnd()) gameMap.moveEndTopBlocksToLayer0();
             //地图宽高跟着存档走，旧世界还是旧尺寸
             mapWidth = gameMap.getMapWidth();
             mapHeigh = gameMap.getMapHeight();
@@ -685,8 +729,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         fallingSands.clear();
         if (save.fallingSands != null) fallingSands.addAll(save.fallingSands);
 
+        primedTnts.clear();
+        if (save.primedTnts != null) primedTnts.addAll(save.primedTnts);
+
         fireballs.clear();
         if (save.fireballs != null) fireballs.addAll(save.fireballs);
+
+        dragonBreathClouds.clear();
+        if (save.dragonBreathClouds != null) dragonBreathClouds.addAll(save.dragonBreathClouds);
+        endCrystalCount = -1;
 
         furnaces.clear();
         if (save.furnaces != null) furnaces.putAll(save.furnaces);
@@ -759,7 +810,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         s.arrows = new java.util.ArrayList<>(arrows);
         s.enderPearls = new java.util.ArrayList<>(enderPearls);
         s.fallingSands = new java.util.ArrayList<>(fallingSands);
+        s.primedTnts = new java.util.ArrayList<>(primedTnts);
         s.fireballs = new java.util.ArrayList<>(fireballs);
+        s.dragonBreathClouds = new java.util.ArrayList<>(dragonBreathClouds);
         s.furnaces = new java.util.HashMap<>(furnaces);
         s.chests = new java.util.HashMap<>(chests);
         s.spawnerDelays = new java.util.HashMap<>(spawnerDelays);
@@ -914,10 +967,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         g2.dispose();
     }
 
-    //给当前光标下的方块或生物画精确轮廓，调试模式才开
+    //给当前光标下的方块或生物画精确轮廓；平时也显示，不再依赖中键调试模式
     private void drawTargetOutline(Graphics g) {
-        if (!debugInfoVisible) return;
-
         double worldX = cameraX + mouseX / (double) blockSize;
         double worldY = cameraY + mouseY / (double) blockSize;
 
@@ -927,9 +978,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         Mob target = mobAt(worldX, worldY);
         if (target != null) {
-            if (isMobWithinReach(target) && hasLineOfSightTo(worldX, worldY)) {
-                drawMobOutline(g, target);
-            }
+            //轮廓跟正常的目标高亮走，不因为够不着或隔着东西就不画
+            drawMobOutline(g, target);
             return;
         }
 
@@ -937,10 +987,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int gridY = (int) Math.floor(worldY);
         int block = gameMap.getBlock(gridX, gridY, currentLayer);
 
-        if (block == GameMap.AIR || !isValidGrid(gridX, gridY)
-                || !isWithinReach(gridX, gridY)
-                || hasBlockBelow(gridX, gridY, currentLayer)) return;
+        if (block == GameMap.AIR || !isValidGrid(gridX, gridY)) return;
 
+        //铁栏杆这类高处的透明轮廓也要显示，不再限制在够得着范围
         drawBlockOutline(g, gridX, gridY, currentLayer, block);
     }
 
@@ -981,12 +1030,26 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int mobY = (int) ((m.y - cameraY) * blockSize);
 
         int margin = blockSize * 2;
-        int bodyW = Math.max(1, (int) Math.round(m.width() * blockSize));
-        int bodyH = Math.max(1, (int) Math.round(m.height() * blockSize));
-        int regionW = bodyW + margin * 2;
-        int regionH = bodyH + margin * 2;
-        int left = mobX - regionW / 2;
-        int top = mobY - bodyH - margin;
+        int regionW;
+        int regionH;
+        int left;
+        int top;
+
+        if (m.type == Mob.ENDER_DRAGON) {
+            //龙的贴图比碰撞箱宽很长，得按实际绘制尺寸开画布，否则头和尾会被裁掉
+            double[] bounds = MobRenderer.dragonVisualBounds(m, mobX, mobY, blockSize);
+            left = (int) Math.floor(bounds[0] - margin);
+            top = (int) Math.floor(bounds[1] - margin);
+            regionW = (int) Math.ceil(bounds[2] + margin * 2);
+            regionH = (int) Math.ceil(bounds[3] + margin * 2);
+        } else {
+            int bodyW = Math.max(1, (int) Math.round(m.width() * blockSize));
+            int bodyH = Math.max(1, (int) Math.round(m.height() * blockSize));
+            regionW = bodyW + margin * 2;
+            regionH = bodyH + margin * 2;
+            left = mobX - regionW / 2;
+            top = mobY - bodyH - margin;
+        }
 
         BufferedImage mask = new BufferedImage(regionW, regionH, BufferedImage.TYPE_INT_ARGB);
         Graphics2D mg = mask.createGraphics();
@@ -998,6 +1061,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //生物都在物理第 0 层，轮廓用它对应的高亮颜色
         drawSilhouette(g, mask, left, top, color);
+    }
+
+    //末影龙和龙蛋平时也常驻高亮轮廓，不用中键调试
+    private void drawPermanentHighlights(Graphics g, int startX, int endX,
+                                         int startY, int endY) {
+        for (Mob m : mobs) {
+            if (m.type == Mob.ENDER_DRAGON && m.health > 0) {
+                drawMobOutline(g, m, targetHighlightColor(0));
+            }
+        }
+
+        for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
+            for (int x = startX; x < endX; x++) {
+                for (int y = startY; y < endY; y++) {
+                    if (gameMap.getBlock(x, y, layer) != GameMap.DRAGON_EGG) continue;
+                    drawBlockOutline(g, x, y, layer, GameMap.DRAGON_EGG);
+                }
+            }
+        }
     }
 
     //透明像素只要上下左右有一个挨着实心，就画成描边；这样孔洞也会被描出来
@@ -1153,6 +1235,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //亮度低于阈值才刷怪，地表和地下都找
     private void trySpawnHostile() {
+        if (gameMap.isEnd()) return;
         if (hostileCount() >= MOB_CAP) return;
         boolean nether = gameMap.isNether();
 
@@ -1370,6 +1453,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     private void spawnMobs() {
+        if (gameMap.isEnd()) return;
         java.util.Random rand = new java.util.Random();
 
         for (int x = 8; x < mapWidth - 8; x++) {
@@ -1416,7 +1500,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //友好生物低频自然刷新：白天找玩家附近的草地，每次只出 1~2 只
     private void trySpawnAnimals() {
-        if (gameMap.isNether()) return;
+        if (gameMap.isNether() || gameMap.isEnd()) return;
         if (animalCount() >= ANIMAL_CAP) return;
 
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -1553,6 +1637,984 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         b.breedCooldown = BREED_COOLDOWN;
     }
 
+    //=====末影龙：26.3 阶段机 =====
+    private void initEnderDragon(Mob m) {
+        m.dragonInitialized = true;
+
+        //原版以固定战斗原点为中心；2D 里镜头范围有限，以龙生成的位置作为战斗原点
+        m.dragonHomeX = m.x;
+        m.dragonHomeY = gameMap.getSurfaceHeight((int) Math.floor(m.dragonHomeX));
+        m.dragonFlightY = Math.max(6, m.dragonHomeY - 18);
+
+        m.x = m.dragonHomeX;
+        m.y = m.dragonFlightY;
+        m.hoverY = m.dragonFlightY;
+        m.dragonOrbitRadius = 18;
+        m.dragonOrbitAngle = random.nextDouble() * Math.PI * 2;
+        m.dragonPhase = Mob.DRAGON_HOLDING;
+        m.dragonPhaseTime = 0;
+        m.dragonHoldingTime = 6 + random.nextDouble() * 6;
+        m.dragonCrystalTick = 0;
+        m.dragonSittingDamage = 0;
+        m.dragonFlameCount = 0;
+        m.dragonFireCharge = 0;
+        m.dragonFlameSpawned = false;
+        m.dragonChargeVx = 0;
+        m.dragonChargeVy = 0;
+        m.dragonChargeGliding = false;
+        m.dragonChargeGlideTime = 0;
+        m.dragonDeathTime = 0;
+        m.dragonDeathFlightTime = 0;
+        m.dragonDeathExploding = false;
+        m.dragonDeathStartY = 0;
+        m.dragonDeathRayTimer = 0;
+        m.dragonDeathHoleTimer = 0;
+        m.dragonDeathBurstTimer = 0;
+        m.dragonDeathEggPlaced = false;
+        m.dragonHealingCrystal = false;
+        if (m.dragonDeathHoles == null) m.dragonDeathHoles = new java.util.ArrayList<>();
+        m.dragonDeathHoles.clear();
+    }
+
+    //进入死亡流程：先飞向祭坛上方，到了才开始爆炸
+    private void beginDragonDeath(Mob m) {
+        if (!m.dragonInitialized) initEnderDragon(m);
+
+        int altarTop = gameMap.getEndAltarTopY();
+        if (altarTop >= 0) {
+            m.dragonDeathTargetX = mapWidth / 2.0;
+            m.dragonDeathTargetY = altarTop - DRAGON_DEATH_HEIGHT_ABOVE_ALTAR;
+        } else {
+            m.dragonDeathTargetX = m.x;
+            m.dragonDeathTargetY = Math.max(2, m.y - 12);
+        }
+
+        m.dragonPhase = Mob.DRAGON_DYING;
+        m.dragonPhaseTime = 0;
+        m.dragonDeathTime = 0;
+        m.dragonDeathFlightTime = 0;
+        m.dragonDeathExploding = false;
+        m.dragonDeathStartY = 0;
+        m.dragonDeathRayTimer = 0;
+        m.dragonDeathHoleTimer = 0;
+        m.dragonDeathBurstTimer = 0;
+        m.dragonDeathEggPlaced = false;
+        m.dragonHealingCrystal = false;
+        if (m.dragonDeathHoles == null) m.dragonDeathHoles = new java.util.ArrayList<>();
+        m.dragonDeathHoles.clear();
+        m.health = 1;
+        m.walkDir = 0;
+        m.flyDir = 0;
+        m.vy = 0;
+        m.onGround = false;
+        dragonDeathRays.clear();
+    }
+
+    //预览道具：有龙就让它进入死亡流程，没有龙就在祭坛边生成一条
+    private void startDragonDeathPreview() {
+        if (!gameMap.isEnd()) {
+            showActionMessage("这个道具只能在末地使用", 1.8);
+            return;
+        }
+
+        Mob target = null;
+        for (Mob m : mobs) {
+            if (m.type == Mob.ENDER_DRAGON && m.health > 0) {
+                target = m;
+                break;
+            }
+        }
+
+        if (target == null) {
+            int centerX = mapWidth / 2;
+            double groundY = gameMap.getSurfaceHeight(centerX);
+            target = new Mob(Mob.ENDER_DRAGON, centerX, groundY);
+            mobs.add(target);
+            initEnderDragon(target);
+            target.x = centerX;
+            target.y = Math.max(6, groundY - DRAGON_PERCH_LIFT);
+            target.dragonPhase = Mob.DRAGON_HOLDING;
+        }
+
+        beginDragonDeath(target);
+        showActionMessage("末影龙死亡动画预览", 1.8);
+    }
+
+    private void placeDragonEggOnAltar() {
+        int top = gameMap.getEndAltarTopY();
+        if (top < 0) return;
+
+        int x = mapWidth / 2;
+        int eggLayer = gameMap.getEndAltarTopLayer();
+        int y = top - 1;
+        while (y > 0 && gameMap.getBlock(x, y, eggLayer) != GameMap.AIR) {
+            y--;
+        }
+        gameMap.setBlock(x, y, eggLayer, GameMap.DRAGON_EGG);
+
+        //祭坛顶部方块的前面一层，同 x/y 插一根火把（原版祭坛四周火把的 2D 版）
+        int frontLayer = Math.max(0, eggLayer - 1);
+        if (frontLayer != eggLayer && gameMap.getBlock(x, top, frontLayer) == GameMap.AIR) {
+            gameMap.setBlock(x, top, frontLayer, GameMap.TORCH);
+        }
+    }
+
+    //在龙身上随机挑一个部位和部位里的一点
+    private double[] randomDragonPartPoint(Mob m) {
+        double[][] boxes = MobRenderer.dragonHitBoxes(m);
+        int part = random.nextInt(boxes.length);
+        double[] box = boxes[part];
+        double x = box[0] + random.nextDouble() * (box[2] - box[0]);
+        double y = box[1] + random.nextDouble() * (box[3] - box[1]);
+        return new double[]{x, y, part};
+    }
+
+    //死亡爆炸：随机部位、紫白色、和普通黄橙爆炸区分开
+    private void spawnDragonDeathBurst(Mob m) {
+        double[] p = randomDragonPartPoint(m);
+        Color[] palette = {
+                Color.WHITE,
+                new Color(255, 190, 255),
+                new Color(205, 130, 255),
+                new Color(255, 230, 200),
+                new Color(180, 160, 255)
+        };
+
+        for (int i = 0; i < 22; i++) {
+            double ang = random.nextDouble() * Math.PI * 2;
+            double spd = 0.03 + random.nextDouble() * 0.1;
+            Particle particle = new Particle(p[0], p[1],
+                    Math.cos(ang) * spd, Math.sin(ang) * spd - 0.015,
+                    15 + random.nextInt(15),
+                    palette[random.nextInt(palette.length)],
+                    3 + random.nextInt(4));
+            particle.gravity = false;
+            particle.star = random.nextBoolean();
+            particles.add(particle);
+        }
+    }
+
+    //出现一个空洞，立刻从空洞中心往外射出几道光
+    private void spawnDragonDeathHole(Mob m) {
+        double[] uv = MobRenderer.randomDragonDeathHolePoint(random);
+        double maxRadius = 40.0 + random.nextDouble() * 45.0;
+        double growRate = 90.0 + random.nextDouble() * 80.0;
+        m.dragonDeathHoles.add(new DragonDeathHole(uv[0], uv[1],
+                m.dragonDeathTime, maxRadius, growRate));
+
+        double[] world = MobRenderer.dragonSpritePointToWorld(m, uv[0], uv[1]);
+        for (int i = 0; i < 2; i++) {
+            double angle = random.nextDouble() * Math.PI * 2;
+            double length = 6.0 + random.nextDouble() * 4.0;
+            double duration = 2.0 + random.nextDouble() * 2.0;
+            dragonDeathRays.add(new DragonDeathRay(world[0], world[1], angle, length,
+                    duration, random.nextInt(3)));
+        }
+    }
+
+    private void updateDragonDeathRays(double seconds) {
+        for (int i = dragonDeathRays.size() - 1; i >= 0; i--) {
+            DragonDeathRay ray = dragonDeathRays.get(i);
+            ray.age += seconds;
+            if (ray.age >= ray.duration) dragonDeathRays.remove(i);
+        }
+    }
+
+    private void setDragonPhase(Mob m, int phase) {
+        m.dragonPhase = phase;
+        m.dragonPhaseTime = 0;
+
+        if (phase == Mob.DRAGON_HOLDING) {
+            m.dragonHoldingTime = 6 + random.nextDouble() * 6;
+        } else if (phase == Mob.DRAGON_STRAFE) {
+            m.dragonFireCharge = 0;
+        } else if (phase == Mob.DRAGON_CHARGING) {
+            m.dragonChargeVx = 0;
+            m.dragonChargeVy = 0;
+            m.dragonChargeGliding = false;
+            m.dragonChargeGlideTime = 0;
+        }
+    }
+
+    private void moveDragonToward(Mob m, double tx, double ty, double blocksPerSecond, double seconds) {
+        double dx = tx - m.x;
+        double dy = ty - m.y;
+        double dist = Math.sqrt(dx * dx + dy * dy);
+        double step = blocksPerSecond * seconds;
+
+        if (dist > 0.001) {
+            double ratio = Math.min(1.0, step / dist);
+            m.x += dx * ratio;
+            m.y += dy * ratio;
+            if (Math.abs(dx) > 0.08) m.facingLeft = dx < 0;
+        }
+
+        if (m.y < 2) m.y = 2;
+        if (m.y > mapHeigh - 2) m.y = mapHeigh - 2;
+    }
+
+    //按当前冲刺速度推进；方向不再每帧硬掰
+    private void moveDragonByChargeVelocity(Mob m, double seconds) {
+        m.x += m.dragonChargeVx * seconds;
+        m.y += m.dragonChargeVy * seconds;
+        if (Math.abs(m.dragonChargeVx) > 0.08) m.facingLeft = m.dragonChargeVx < 0;
+        if (m.y < 2) m.y = 2;
+        if (m.y > mapHeigh - 2) m.y = mapHeigh - 2;
+    }
+
+    //冲到目标点：保留向前的速度，再逐渐抬头，开始卸力
+    private void startDragonChargeGlide(Mob m) {
+        m.dragonChargeGliding = true;
+        m.dragonChargeGlideTime = 0;
+        double speed = Math.sqrt(m.dragonChargeVx * m.dragonChargeVx
+                + m.dragonChargeVy * m.dragonChargeVy);
+        if (speed < 1.0) {
+            double startSpeed = Math.min(DRAGON_CHARGE_MAX_SPEED, 12.0);
+            m.dragonChargeVx = (m.facingLeft ? -1 : 1) * startSpeed;
+            m.dragonChargeVy = -6.0;
+        }
+    }
+
+    private void updateEnderDragon(Mob m, double seconds, double targetX, double targetY) {
+        if (!m.dragonInitialized) initEnderDragon(m);
+
+        if (m.dragonPhase == Mob.DRAGON_DYING) {
+            m.walkDir = 0;
+            m.flyDir = 0;
+            m.vy = 0;
+            m.onGround = false;
+            m.dragonPhaseTime += seconds;
+            m.health = 1;
+            m.dragonHealingCrystal = false;
+            if (m.dragonDeathHoles == null) m.dragonDeathHoles = new java.util.ArrayList<>();
+
+            //先飞到祭坛上方，飞到了才开始爆炸
+            if (!m.dragonDeathExploding) {
+                m.dragonDeathFlightTime += seconds;
+                moveDragonToward(m, m.dragonDeathTargetX, m.dragonDeathTargetY, 20.0, seconds);
+
+                double dist = Math.sqrt(
+                        (m.dragonDeathTargetX - m.x) * (m.dragonDeathTargetX - m.x)
+                        + (m.dragonDeathTargetY - m.y) * (m.dragonDeathTargetY - m.y));
+                if (dist < 1.2 || m.dragonDeathFlightTime >= 20.0) {
+                    m.x = m.dragonDeathTargetX;
+                    m.y = m.dragonDeathTargetY;
+                    m.dragonDeathExploding = true;
+                    m.dragonDeathTime = 0;
+                    m.dragonDeathStartY = m.y;
+                    m.dragonDeathRayTimer = 0;
+                    m.dragonDeathHoleTimer = 0;
+                    m.dragonDeathBurstTimer = 0;
+                }
+                return;
+            }
+
+            //爆炸阶段：10 秒，整体缓慢上移 3 格
+            m.dragonDeathTime += seconds;
+            double progress = Math.min(1.0, m.dragonDeathTime / 10.0);
+            m.x = m.dragonDeathTargetX;
+            m.y = m.dragonDeathStartY - 3.0 * progress;
+
+            //各部位随机炸，不是只炸肚子
+            m.dragonDeathBurstTimer -= seconds;
+            while (m.dragonDeathBurstTimer <= 0) {
+                m.dragonDeathBurstTimer += 0.24;
+                spawnDragonDeathBurst(m);
+            }
+
+            //不断出现空洞，每个空洞从自己中心往外射光
+            m.dragonDeathHoleTimer -= seconds;
+            while (m.dragonDeathHoleTimer <= 0) {
+                m.dragonDeathHoleTimer += 0.24;
+                spawnDragonDeathHole(m);
+            }
+
+            if (m.dragonDeathTime >= 10.0) {
+                if (!m.dragonDeathEggPlaced) {
+                    placeDragonEggOnAltar();
+                    m.dragonDeathEggPlaced = true;
+                }
+                m.health = 0;
+            }
+            return;
+        }
+
+        m.dragonPhaseTime += seconds;
+        m.walkDir = 0;
+        m.flyDir = 0;
+        m.chasing = false;
+        m.vy = 0;
+        m.onGround = false;
+        m.hoverY = m.y;
+
+        //栖息时立刻断开水晶连线
+        if (isDragonPerched(m)) m.dragonHealingCrystal = false;
+
+        //栖息时不连水晶；空中巡航时只要还有一颗活水晶，就只连最近的那一颗，满血也连
+        m.dragonCrystalTick -= seconds;
+        if (m.dragonCrystalTick <= 0) {
+            m.dragonCrystalTick = 0.5;
+
+            if (isDragonPerched(m)) {
+                m.dragonHealingCrystal = false;
+            } else {
+                int[] crystal = findNearestEndCrystal(m, 32.0);
+
+                if (crystal != null) {
+                    m.dragonHealingCrystal = true;
+                    m.dragonHealCrystalX = crystal[0];
+                    m.dragonHealCrystalY = crystal[1];
+                    m.dragonHealCrystalLayer = crystal[2];
+
+                    if (m.health < m.maxHealth) {
+                        m.health = Math.min(m.maxHealth, m.health + 1);
+                    }
+                } else {
+                    m.dragonHealingCrystal = false;
+                }
+            }
+        }
+
+        switch (m.dragonPhase) {
+            case Mob.DRAGON_HOLDING: {
+                //原版盘旋：绕圈飞到下一个节点，过一阵子决定扫射还是降落
+                m.dragonOrbitAngle += seconds * 0.28;
+                double orbitX = m.dragonHomeX + Math.sin(m.dragonOrbitAngle) * m.dragonOrbitRadius;
+                double orbitY = m.dragonFlightY + Math.cos(m.dragonOrbitAngle * 2) * 3;
+                moveDragonToward(m, orbitX, orbitY, 10.0, seconds);
+
+                if (m.dragonPhaseTime >= m.dragonHoldingTime) {
+                    m.dragonPhaseTime = 0;
+                    m.dragonHoldingTime = 6 + random.nextDouble() * 8;
+
+                    int crystals = aliveEndCrystals();
+                    double roll = random.nextDouble();
+                    double playerDist = Math.abs(targetX - m.x);
+
+                    if (roll < (crystals == 0 ? 0.6 : 0.3)) {
+                        setDragonPhase(m, Mob.DRAGON_LANDING_APPROACH);
+                    } else if (playerDist <= 64 && random.nextDouble() < 0.7) {
+                        setDragonPhase(m, Mob.DRAGON_STRAFE);
+                    }
+                }
+                break;
+            }
+
+            case Mob.DRAGON_STRAFE: {
+                //冲到玩家上方，对准后喷一颗龙息火球；喷完回盘旋
+                double hoverAbove = 6 + Math.min(9, Math.abs(targetX - m.x) * 0.12);
+                double flyY = targetY - Math.max(5, hoverAbove);
+                moveDragonToward(m, targetX, flyY, 11.0, seconds);
+
+                boolean sees = hasLineOfSight(m);
+                double dist = Math.abs(targetX - m.x);
+
+                if (sees && dist < 12) {
+                    m.dragonFireCharge += seconds;
+                    if (m.dragonFireCharge >= 0.25) {
+                        shootDragonFireball(m, targetX, targetY - 0.9);
+                        setDragonPhase(m, Mob.DRAGON_HOLDING);
+                        break;
+                    }
+                } else {
+                    m.dragonFireCharge = Math.max(0, m.dragonFireCharge - seconds * 2);
+                }
+
+                if (m.dragonPhaseTime >= 15) {
+                    setDragonPhase(m, Mob.DRAGON_HOLDING);
+                }
+                break;
+            }
+
+            case Mob.DRAGON_LANDING_APPROACH: {
+                moveDragonToward(m, m.dragonHomeX, m.dragonFlightY, 9.0, seconds);
+                if ((Math.abs(m.x - m.dragonHomeX) < 4 && Math.abs(m.y - m.dragonFlightY) < 4)
+                        || m.dragonPhaseTime >= 20) {
+                    setDragonPhase(m, Mob.DRAGON_LANDING);
+                }
+                break;
+            }
+
+            case Mob.DRAGON_LANDING: {
+                double perchY = m.dragonHomeY - DRAGON_PERCH_LIFT;
+                moveDragonToward(m, m.dragonHomeX, perchY, 8.0, seconds);
+                if ((Math.abs(m.x - m.dragonHomeX) < 1.5 && Math.abs(m.y - perchY) < 1.5)
+                        || m.dragonPhaseTime >= 12) {
+                    m.x = m.dragonHomeX;
+                    m.y = perchY;
+                    m.dragonFlameCount = 0;
+                    m.dragonSittingDamage = 0;
+                    m.dragonFlameSpawned = false;
+                    setDragonPhase(m, Mob.DRAGON_SITTING_SCANNING);
+                }
+                break;
+            }
+
+            case Mob.DRAGON_SITTING_SCANNING: {
+                //坐在祭坛上盯着玩家；离得近就准备咬/喷火，离得远太久就起飞或冲锋
+                m.x = m.dragonHomeX;
+                m.y = m.dragonHomeY - DRAGON_PERCH_LIFT;
+
+                boolean playerNear = Math.abs(targetX - m.x) <= 20
+                        && Math.abs(targetY - m.y) <= 10;
+
+                if (playerNear) {
+                    m.facingLeft = targetX < m.x;
+                    if (m.dragonPhaseTime >= 1.25 * DRAGON_PERCH_TIME_SCALE) {
+                        setDragonPhase(m, Mob.DRAGON_SITTING_ATTACKING);
+                    }
+                } else if (m.dragonPhaseTime >= 5 * DRAGON_PERCH_TIME_SCALE) {
+                    if (!dead && Math.abs(targetX - m.x) <= 150) {
+                        m.dragonChargeX = targetX;
+                        m.dragonChargeY = targetY;
+                        setDragonPhase(m, Mob.DRAGON_CHARGING);
+                    } else {
+                        setDragonPhase(m, Mob.DRAGON_TAKEOFF);
+                    }
+                }
+                break;
+            }
+
+            case Mob.DRAGON_SITTING_ATTACKING: {
+                m.x = m.dragonHomeX;
+                m.y = m.dragonHomeY - DRAGON_PERCH_LIFT;
+                m.facingLeft = targetX < m.x;
+
+                if (m.dragonPhaseTime >= 2.0 * DRAGON_PERCH_TIME_SCALE) {
+                    m.dragonFlameCount++;
+                    m.dragonFlameSpawned = false;
+                    setDragonPhase(m, Mob.DRAGON_SITTING_FLAMING);
+                }
+                break;
+            }
+
+            case Mob.DRAGON_SITTING_FLAMING: {
+                m.x = m.dragonHomeX;
+                m.y = m.dragonHomeY - DRAGON_PERCH_LIFT;
+
+                if (!m.dragonFlameSpawned && m.dragonPhaseTime >= 0.5 * DRAGON_PERCH_TIME_SCALE) {
+                    m.dragonFlameSpawned = true;
+                    double side = m.facingLeft ? -1 : 1;
+                    int breathX = (int) Math.floor(m.x + side * 2.5);
+                    int breathY = (int) Math.floor(m.dragonHomeY) - 2;
+                    spawnDragonBreathCloud(breathX, breathY, 10, 1, 2, 1);
+                }
+
+                if (m.dragonPhaseTime >= 10 * DRAGON_PERCH_TIME_SCALE) {
+                    if (m.dragonFlameCount >= 4) {
+                        setDragonPhase(m, Mob.DRAGON_TAKEOFF);
+                    } else {
+                        setDragonPhase(m, Mob.DRAGON_SITTING_SCANNING);
+                    }
+                }
+                break;
+            }
+
+            case Mob.DRAGON_TAKEOFF: {
+                moveDragonToward(m, m.dragonHomeX, m.dragonFlightY, 12.0, seconds);
+                if (Math.abs(m.y - m.dragonFlightY) < 2 || m.dragonPhaseTime >= 10) {
+                    setDragonPhase(m, Mob.DRAGON_HOLDING);
+                }
+                break;
+            }
+
+            case Mob.DRAGON_CHARGING: {
+                if (!m.dragonChargeGliding) {
+                    //起步时短暂追着玩家改落点，之后锁死；速度从慢到快
+                    if (m.dragonPhaseTime <= DRAGON_CHARGE_TRACK_TIME) {
+                        m.dragonChargeX = targetX;
+                        m.dragonChargeY = targetY;
+                    }
+
+                    double chargeDx = m.dragonChargeX - m.x;
+                    double chargeDy = m.dragonChargeY - m.y;
+                    double chargeDist = Math.sqrt(chargeDx * chargeDx + chargeDy * chargeDy);
+
+                    if (chargeDist < 2.0 || m.dragonPhaseTime >= 5.0) {
+                        startDragonChargeGlide(m);
+                        break;
+                    }
+
+                    double ramp = Math.min(1.0, m.dragonPhaseTime / DRAGON_CHARGE_ACCEL_TIME);
+                    double speed = DRAGON_CHARGE_START_SPEED
+                            + (DRAGON_CHARGE_MAX_SPEED - DRAGON_CHARGE_START_SPEED) * ramp;
+                    double desiredVx = chargeDx / chargeDist * speed;
+                    double desiredVy = chargeDy / chargeDist * speed;
+                    double steer = 1.0 - Math.exp(-seconds * 8.0);
+
+                    m.dragonChargeVx += (desiredVx - m.dragonChargeVx) * steer;
+                    m.dragonChargeVy += (desiredVy - m.dragonChargeVy) * steer;
+                    moveDragonByChargeVelocity(m, seconds);
+                } else {
+                    //到达目标后：继续往前、抬头，逐渐减速
+                    m.dragonChargeGlideTime += seconds;
+                    double speed = Math.sqrt(m.dragonChargeVx * m.dragonChargeVx
+                            + m.dragonChargeVy * m.dragonChargeVy);
+                    double newSpeed = Math.max(0, speed - 34.0 * seconds);
+                    double forwardSign = Math.abs(m.dragonChargeVx) > 0.08
+                            ? (m.dragonChargeVx >= 0 ? 1 : -1)
+                            : (m.facingLeft ? -1 : 1);
+                    double desiredVx = forwardSign * newSpeed * 0.85;
+                    double desiredVy = -newSpeed * 0.52;
+                    double steer = 1.0 - Math.exp(-seconds * 5.0);
+
+                    m.dragonChargeVx += (desiredVx - m.dragonChargeVx) * steer;
+                    m.dragonChargeVy += (desiredVy - m.dragonChargeVy) * steer;
+                    moveDragonByChargeVelocity(m, seconds);
+
+                    if (m.dragonChargeGlideTime >= DRAGON_CHARGE_GLIDE_TIME) {
+                        setDragonPhase(m, Mob.DRAGON_CHARGE_RECOVER);
+                    }
+                }
+                break;
+            }
+
+            case Mob.DRAGON_CHARGE_RECOVER: {
+                //冲刺卸力后，用缓动速度慢慢接回盘旋，不直角折返
+                m.dragonOrbitAngle += seconds * 0.28;
+                double orbitX = m.dragonHomeX + Math.sin(m.dragonOrbitAngle) * m.dragonOrbitRadius;
+                double orbitY = m.dragonFlightY + Math.cos(m.dragonOrbitAngle * 2) * 3;
+                double recoverDx = orbitX - m.x;
+                double recoverDy = orbitY - m.y;
+                double recoverDist = Math.sqrt(recoverDx * recoverDx + recoverDy * recoverDy);
+                double recoverSpeed = Math.min(14.0, recoverDist * 1.8);
+
+                double desiredVx = recoverDist > 0.001 ? recoverDx / recoverDist * recoverSpeed : 0;
+                double desiredVy = recoverDist > 0.001 ? recoverDy / recoverDist * recoverSpeed : 0;
+                double steer = 1.0 - Math.exp(-seconds * 3.0);
+
+                m.dragonChargeVx += (desiredVx - m.dragonChargeVx) * steer;
+                m.dragonChargeVy += (desiredVy - m.dragonChargeVy) * steer;
+                moveDragonByChargeVelocity(m, seconds);
+
+                if (m.dragonPhaseTime >= 1.6 || recoverDist < 2.0) {
+                    setDragonPhase(m, Mob.DRAGON_HOLDING);
+                }
+                break;
+            }
+
+            default:
+                setDragonPhase(m, Mob.DRAGON_HOLDING);
+                break;
+        }
+
+        dragonContactDamage(m);
+    }
+
+    private boolean isDragonPerched(Mob m) {
+        return m.type == Mob.ENDER_DRAGON && (m.dragonPhase == Mob.DRAGON_SITTING_FLAMING
+                || m.dragonPhase == Mob.DRAGON_SITTING_SCANNING
+                || m.dragonPhase == Mob.DRAGON_SITTING_ATTACKING);
+    }
+
+    private boolean arrowHitsMob(Arrow a, Mob m) {
+        if (m.type == Mob.ENDER_DRAGON) {
+            for (double[] box : MobRenderer.dragonHitBoxes(m)) {
+                if (a.x >= box[0] && a.x <= box[2] && a.y >= box[1] && a.y <= box[3]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        return Math.abs(a.x - m.x) < m.width() / 2 + 0.25
+                && a.y > m.y - m.height() && a.y < m.y;
+    }
+
+    //栖息时把箭弹开：不掉血，把箭拨回去
+    private void deflectArrowFromDragon(Arrow a) {
+        a.vx = -a.vx * 0.65;
+        a.vy = -Math.abs(a.vy) * 0.35 - 0.02;
+        a.x += a.vx * 2;
+        a.y += a.vy * 2;
+    }
+
+    private void dragonContactDamage(Mob m) {
+        //栖息时没有撞击伤害，也不会把贴上来近战的玩家撞飞
+        if (dead || playerDeathGone || isDragonPerched(m)) return;
+
+        double px = playerX;
+        double py = playerY - 0.9;
+        double[][] boxes = MobRenderer.dragonHitBoxes(m);
+
+        for (int i = 0; i < boxes.length; i++) {
+            double[] box = boxes[i];
+            if (px >= box[0] && px <= box[2] && py >= box[1] && py <= box[3]) {
+                //头/脖 10 点；身体和尾巴撞到轻一些
+                int damage = i <= 1 ? 10 : 5;
+                hurtFrom(damage, m.x, 0.22);
+                return;
+            }
+        }
+    }
+
+    private int aliveEndCrystals() {
+        if (!gameMap.isEnd()) return 0;
+        if (endCrystalCount >= 0) return endCrystalCount;
+
+        int count = 0;
+        int center = mapWidth / 2;
+        int fromX = Math.max(0, center - 130);
+        int toX = Math.min(mapWidth - 1, center + 130);
+        endCrystalPositions.clear();
+
+        for (int x = fromX; x <= toX; x++) {
+            for (int y = 0; y < mapHeigh; y++) {
+                for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
+                    if (gameMap.getBlock(x, y, layer) == GameMap.END_CRYSTAL) {
+                        count++;
+                        endCrystalPositions.add(new int[]{x, y, layer});
+                    }
+                }
+            }
+        }
+
+        endCrystalCount = count;
+        return count;
+    }
+
+    //全末地范围内挑离龙最近的一颗活水晶
+    private int[] findNearestEndCrystal(Mob m, double radius) {
+        if (aliveEndCrystals() == 0) return null;
+
+        int[] best = null;
+        double bestDist = radius * radius;
+        for (int[] pos : endCrystalPositions) {
+            double dx = pos[0] + 0.5 - m.x;
+            double dy = pos[1] + 0.5 - (m.y + 1.5);
+            double dist = dx * dx + dy * dy;
+            if (dist < bestDist) {
+                best = pos;
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    private void shootDragonFireball(Mob m, double tx, double ty) {
+        double sx = m.x + (m.facingLeft ? -5.0 : 5.0);
+        double sy = m.y - 2.2;
+
+        double dx = tx - sx;
+        double dy = ty - sy;
+        double len = Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.001) return;
+
+        //龙息火球比恶魂慢一点，给玩家躲进掩体的时间
+        double speed = 0.12;
+        Fireball ball = new Fireball(sx, sy, dx / len * speed, dy / len * speed, false, 0);
+        ball.life = 600;
+        ball.owner = m;
+        ball.dragon = true;
+        fireballs.add(ball);
+    }
+
+    private void spawnDragonBreathCloud(int centerX, int cellY, double duration,
+                                        double waitTime, double damage,
+                                        double damageInterval) {
+        dragonBreathClouds.add(new DragonBreathCloud(centerX, cellY,
+                duration, waitTime, damage, damageInterval));
+    }
+
+    private void updateDragonBreathClouds(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+
+        for (int i = dragonBreathClouds.size() - 1; i >= 0; i--) {
+            DragonBreathCloud c = dragonBreathClouds.get(i);
+
+            //旧版本存档里可能留下圆形云团，直接丢掉
+            if (c.activeCells == null || !c.anyActive()) {
+                dragonBreathClouds.remove(i);
+                continue;
+            }
+
+            c.age += seconds;
+
+            if (c.age > c.duration) {
+                dragonBreathClouds.remove(i);
+                continue;
+            }
+
+            if (c.age < c.waitTime) continue;
+
+            if (c.damageTimer > 0) {
+                c.damageTimer -= seconds;
+            }
+
+            if (c.damageTimer <= 0) {
+                boolean inside = false;
+                double playerTop = playerY - 1.8;
+                double playerBottom = playerY;
+                for (int cell = 0; cell < DragonBreathCloud.WIDTH; cell++) {
+                    if (!c.activeCells[cell]) continue;
+                    double left = c.startX + cell;
+                    double right = left + 1;
+                    boolean xOverlap = playerX + 0.3 > left && playerX - 0.3 < right;
+                    boolean yOverlap = playerBottom > c.cellY && playerTop < c.cellY + 1;
+                    if (xOverlap && yOverlap) {
+                        inside = true;
+                        break;
+                    }
+                }
+
+                if (inside && !dead) {
+                    //龙息只给普通受击的击退，不照爆炸距离把人甩出去
+                    hurtFrom((int) Math.round(c.damage), c.startX + DragonBreathCloud.WIDTH / 2.0, 0.05);
+                    c.damageTimer = c.damageInterval;
+                }
+            }
+        }
+    }
+
+    //龙息火球命中后，在命中的那一格横向铺开 5 格（左右各两格）
+    private void spawnDragonFireballCloud(int cellX, int cellY) {
+        //龙息整体抬高 1 格
+        spawnDragonBreathCloud(cellX, cellY - 1, 30, 1, 6, 1);
+    }
+
+    private boolean hasDragonBreathAtCell(int cellX, int cellY) {
+        for (DragonBreathCloud c : dragonBreathClouds) {
+            if (c.activeCells == null || c.cellY != cellY) continue;
+            if (c.isActiveAt(cellX)) return true;
+        }
+        return false;
+    }
+
+    //玻璃瓶右键收集一格龙息
+    private boolean collectDragonBreathAtCell(int cellX, int cellY) {
+        for (int i = dragonBreathClouds.size() - 1; i >= 0; i--) {
+            DragonBreathCloud c = dragonBreathClouds.get(i);
+            if (c.activeCells == null || c.cellY != cellY) continue;
+            int index = cellX - c.startX;
+            if (index < 0 || index >= DragonBreathCloud.WIDTH || !c.activeCells[index]) continue;
+
+            c.activeCells[index] = false;
+            if (!c.anyActive()) dragonBreathClouds.remove(i);
+            return true;
+        }
+        return false;
+    }
+
+    //玩家打碎末地水晶：水晶爆炸、龙掉 10 点血，并进入扫射
+    private void onEndCrystalDestroyed(int x, int y, int layer) {
+        endCrystalCount = -1;
+        spawnExplosionAt(x + 0.5, y + 0.5);
+        explodeBlocksAround(x + 0.5, y + 0.5, layer, 4.0, 5.0);
+        damagePlayerByExplosion(x + 0.5, y + 0.5, 4.0);
+        //水晶爆炸的普通范围伤害不能算到龙头上；龙只吃“正在连的那颗”的爆炸
+        damageMobsAround(x + 0.5, y + 0.5, 4.0, 10, false);
+
+        for (Mob m : mobs) {
+            if (m.type != Mob.ENDER_DRAGON || m.health <= 0) continue;
+
+            if (m.dragonHealingCrystal
+                    && m.dragonHealCrystalX == x
+                    && m.dragonHealCrystalY == y
+                    && m.dragonHealCrystalLayer == layer) {
+                m.health -= 10;
+                m.hurtTime = 5;
+                m.dragonHealingCrystal = false;
+            }
+
+            if (m.dragonPhase == Mob.DRAGON_HOLDING) {
+                setDragonPhase(m, Mob.DRAGON_STRAFE);
+            }
+        }
+    }
+
+    //飞行物（箭、末影珍珠、火球）撞到水晶：和玩家打碎一样直接引爆
+    private boolean breakEndCrystalAt(int x, int y) {
+        if (!isValidGrid(x, y)) return false;
+
+        for (int layer = 0; layer < GameMap.LAYER_COUNT; layer++) {
+            if (gameMap.getBlock(x, y, layer) != GameMap.END_CRYSTAL) continue;
+
+            gameMap.setBlock(x, y, layer, GameMap.AIR);
+            onEndCrystalDestroyed(x, y, layer);
+            return true;
+        }
+        return false;
+    }
+
+    //龙死亡时向四面八方射出的长条光：越往外越宽、越透明
+    private void drawDragonDeathRays(Graphics g) {
+        if (dragonDeathRays.isEmpty()) return;
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        int segments = 16;
+
+        for (DragonDeathRay ray : dragonDeathRays) {
+            double fadeIn = Math.min(1.0, ray.age / 0.15);
+            double fadeOut = Math.min(1.0, (ray.duration - ray.age) / 0.7);
+            double fade = Math.max(0, Math.min(1.0, fadeIn * fadeOut));
+            if (fade <= 0.01) continue;
+
+            Color base = ray.variant == 0 ? new Color(255, 240, 255)
+                    : ray.variant == 1 ? new Color(255, 175, 255)
+                    : new Color(200, 170, 255);
+            double dirX = Math.cos(ray.angle);
+            double dirY = Math.sin(ray.angle);
+            double perpX = -dirY;
+            double perpY = dirX;
+            double ox = (ray.x - cameraX) * blockSize;
+            double oy = (ray.y - cameraY) * blockSize;
+
+            for (int s = 0; s < segments; s++) {
+                double t0 = s / (double) segments;
+                double t1 = (s + 1) / (double) segments;
+                double d0 = t0 * ray.length * blockSize;
+                double d1 = t1 * ray.length * blockSize;
+                double w0 = (0.10 + 0.55 * t0) * blockSize;
+                double w1 = (0.10 + 0.55 * t1) * blockSize;
+                int alpha0 = (int) Math.round(180 * fade * Math.pow(1.0 - t0, 1.25));
+                int alpha1 = (int) Math.round(180 * fade * Math.pow(1.0 - t1, 1.25));
+                if (alpha0 <= 1 && alpha1 <= 1) continue;
+
+                Polygon poly = new Polygon();
+                poly.addPoint((int) Math.round(ox + dirX * d0 - perpX * w0),
+                        (int) Math.round(oy + dirY * d0 - perpY * w0));
+                poly.addPoint((int) Math.round(ox + dirX * d1 - perpX * w1),
+                        (int) Math.round(oy + dirY * d1 - perpY * w1));
+                poly.addPoint((int) Math.round(ox + dirX * d1 + perpX * w1),
+                        (int) Math.round(oy + dirY * d1 + perpY * w1));
+                poly.addPoint((int) Math.round(ox + dirX * d0 + perpX * w0),
+                        (int) Math.round(oy + dirY * d0 + perpY * w0));
+
+                g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(),
+                        Math.max(alpha0, alpha1)));
+                g2.fillPolygon(poly);
+            }
+        }
+
+        g2.dispose();
+    }
+
+    //正在给龙回血的水晶到龙身上的光束；同一时间只有一条
+    private void drawDragonCrystalBeams(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        long now = System.currentTimeMillis();
+        int pulse = (int) (45 + 30 * Math.sin(now / 180.0));
+
+        for (Mob m : mobs) {
+            if (m.type != Mob.ENDER_DRAGON || !m.dragonHealingCrystal) continue;
+
+            int cx = m.dragonHealCrystalX;
+            int cy = m.dragonHealCrystalY;
+            if (gameMap.getBlock(cx, cy, m.dragonHealCrystalLayer) != GameMap.END_CRYSTAL) {
+                m.dragonHealingCrystal = false;
+                continue;
+            }
+
+            double sx = (cx + 0.5 - cameraX) * blockSize;
+            double sy = (cy + 0.5 - cameraY) * blockSize;
+
+            //光束接到头部
+            double[] head = MobRenderer.dragonHitBoxes(m)[0];
+            double headX = (head[0] + head[2]) / 2.0;
+            double headY = (head[1] + head[3]) / 2.0;
+            double ex = (headX - cameraX) * blockSize;
+            double ey = (headY - cameraY) * blockSize;
+
+            g2.setColor(new Color(235, 90, 255, 45 + pulse));
+            g2.setStroke(new BasicStroke(Math.max(5f, blockSize / 5f),
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.drawLine((int) sx, (int) sy, (int) ex, (int) ey);
+
+            g2.setColor(new Color(255, 220, 255, 190));
+            g2.setStroke(new BasicStroke(Math.max(1.5f, blockSize / 16f),
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.drawLine((int) sx, (int) sy, (int) ex, (int) ey);
+        }
+
+        g2.dispose();
+    }
+
+    //原版式末影龙 Boss 血条
+    private void drawDragonBossBar(Graphics g) {
+        Mob boss = null;
+        for (Mob m : mobs) {
+            if (m.type == Mob.ENDER_DRAGON && m.health > 0 && m.dragonPhase != Mob.DRAGON_DYING) {
+                boss = m;
+                break;
+            }
+        }
+        if (boss == null) return;
+
+        int barW = Math.min(360, Math.max(180, getWidth() / 3));
+        int barH = 8;
+        int x = (getWidth() - barW) / 2;
+        int y = 20;
+        double health = Math.max(0, Math.min(1, boss.health / boss.maxHealth));
+
+        String name = "末影龙";
+        java.awt.Font oldFont = g.getFont();
+        //固定用中文字体，不能继承到 Arial 之类没有中文字形的字体（死亡重生后会变成方块）
+        g.setFont(new java.awt.Font("微软雅黑", java.awt.Font.BOLD, 14));
+        java.awt.FontMetrics fm = g.getFontMetrics();
+        int textX = (getWidth() - fm.stringWidth(name)) / 2;
+
+        g.setColor(new java.awt.Color(0, 0, 0, 160));
+        g.drawString(name, textX + 1, y - 6 + 1);
+        g.setColor(new java.awt.Color(245, 225, 250));
+        g.drawString(name, textX, y - 6);
+
+        g.setColor(new java.awt.Color(20, 10, 24, 220));
+        g.fillRect(x, y, barW, barH);
+        g.setColor(new java.awt.Color(190, 75, 220));
+        g.fillRect(x, y, (int) Math.round(barW * health), barH);
+        g.setColor(new java.awt.Color(235, 200, 245));
+        g.drawRect(x, y, barW, barH);
+
+        g.setFont(oldFont);
+    }
+
+    //龙息：沿 x 排成 5 格的紫色小旋涡，不是圆形云
+    private void drawDragonBreathClouds(Graphics g) {
+        long now = System.currentTimeMillis();
+        Graphics2D swirl = (Graphics2D) g.create();
+
+        for (DragonBreathCloud c : dragonBreathClouds) {
+            if (c.activeCells == null) continue;
+
+            double remain = 1.0 - c.age / c.duration;
+            int alpha = (int) Math.round(170 * Math.max(0.15, Math.min(1, remain)));
+
+            for (int cell = 0; cell < DragonBreathCloud.WIDTH; cell++) {
+                if (!c.activeCells[cell]) continue;
+
+                //每格散出 5 个小旋涡，横向和纵向都铺开，再慢慢往上飘
+                for (int j = 0; j < 5; j++) {
+                    long seed = (long) c.startX * 73856093L
+                            ^ (long) c.cellY * 19349663L
+                            ^ (long) (cell + 1) * 83492791L
+                            ^ (long) (j + 1) * 0x9E3779B9L;
+                    double fx = ((seed >>> 8) & 0xffff) / 65535.0;
+                    double fy = ((seed >>> 24) & 0xffff) / 65535.0;
+                    double rise = (now / 1500.0 + j * 0.19 + fx) % 1.0;
+
+                    double ox = (fx - 0.5) * 0.86
+                            + Math.sin(rise * Math.PI * 2 + j * 1.3) * 0.06;
+                    double oy = (fy - 0.5) * 0.78 - rise * 0.42;
+
+                    double wx = c.startX + cell + 0.5 + ox;
+                    double wy = c.cellY + 0.5 + oy;
+                    int px = (int) Math.round((wx - cameraX) * blockSize);
+                    int py = (int) Math.round((wy - cameraY) * blockSize);
+                    int size = Math.max(3, (int) Math.round(blockSize * 0.26));
+                    int partAlpha = (int) Math.round(alpha * (0.35 + 0.65 * Math.sin(Math.PI * rise)));
+
+                    swirl.setColor(new Color(155, 75, 220, Math.max(12, partAlpha)));
+                    swirl.drawArc(px - size / 2, py - size / 2, size, size, 20, 270);
+
+                    swirl.setColor(new Color(240, 205, 255, Math.max(8, partAlpha - 35)));
+                    swirl.drawArc(px - size / 4, py - size / 4, size / 2, size / 2, 185, 230);
+                }
+            }
+        }
+
+        swirl.dispose();
+    }
+
     //动物走动、跳跃、掉血
     private void updateMobs(double deltaTime) {
         for (int i = mobs.size() - 1; i >= 0; i--) {
@@ -1563,9 +2625,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //默认是空闲游荡，只有 AI 主动锁定玩家时才标成追杀
             m.chasing = false;
 
-            //已经死了：末影龙和凋零直接消失，其它生物先倒下再化成粒子
+            //已经死了：末影龙先走死亡阶段，凋零直接消失，其它生物先倒下再化成粒子
             if (m.health <= 0) {
-                if (m.type == Mob.ENDER_DRAGON || m.type == Mob.WITHER) {
+                if (m.type == Mob.ENDER_DRAGON) {
+                    if (m.dragonPhase != Mob.DRAGON_DYING) {
+                        beginDragonDeath(m);
+                        continue;
+                    }
+
+                    dropMobLoot(m);
+                    mobs.remove(i);
+                    continue;
+                }
+
+                if (m.type == Mob.WITHER) {
                     dropMobLoot(m);
                     mobs.remove(i);
                     continue;
@@ -1595,12 +2668,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             //离玩家太远的怪物和动物直接刷没，不然会一直占着刷怪名额
-            //被激怒的末影人是例外：它会一直追着玩家，不会被距离刷掉
+            //被激怒的末影人和 Boss 是例外：它们不会因为离得远被刷掉
             double despawnDx = m.x - playerX;
             double despawnDy = m.y - playerY;
             boolean keepAngryEnder = m.type == Mob.ENDERMAN && m.angry;
+            boolean keepBoss = m.type == Mob.ENDER_DRAGON || m.type == Mob.WITHER;
 
-            if (!keepAngryEnder && despawnDx * despawnDx + despawnDy * despawnDy
+            if (!keepAngryEnder && !keepBoss && despawnDx * despawnDx + despawnDy * despawnDy
                     > MOB_DESPAWN_DISTANCE * MOB_DESPAWN_DISTANCE) {
                 mobs.remove(i);
                 continue;
@@ -1728,6 +2802,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         && viewY >= headTop && viewY <= headBottom) {
                     m.angry = true;
                 }
+            }
+
+            //===== 末影龙：原版阶段机 =====
+            if (m.type == Mob.ENDER_DRAGON) {
+                updateEnderDragon(m, seconds, targetX, targetY);
             }
 
             //===== 地面敌对生物的 AI =====
@@ -2108,6 +3187,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 //撞墙判定
                 int edgeX = (int) Math.floor(nextX + dir * m.width() / 2);
+                double edgePoint = nextX + dir * m.width() / 2;
                 int bodyY = (int) Math.floor(m.y - 0.5);
                 int footY = (int) Math.floor(m.y);
 
@@ -2130,7 +3210,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     m.moving = false;
                 } else if (bodyWet && !m.flying()) {
                     //在水里：只挡实心方块，不判地面，可以朝岸边游
-                    if (!isSolid(edgeX, bodyY)) {
+                    if (!collidesAtColumn(edgeX, edgePoint, m.y, m.height(), 0)) {
                         m.x = nextX;
                     } else {
                         m.walkDir = 0;
@@ -2138,14 +3218,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     }
                 } else if (m.flying()) {
                     //会飞的：只要不撞墙就随便飘
-                    if (!isSolid(edgeX, bodyY)) {
+                    if (!collidesAtColumn(edgeX, edgePoint, m.y, m.height(), 0)) {
                         m.x = nextX;
                     } else {
                         m.walkDir = 0;
                         m.moving = false;
                     }
                 } else {
-                    boolean wall = isSolid(edgeX, bodyY);
+                    boolean wall = collidesAtColumn(edgeX, edgePoint, m.y, m.height(), 0);
 
                     //脚下两格内还有地，就不算悬崖；一格台阶可以走下去
                     boolean hasGround = isSolid(edgeX, footY)
@@ -2157,16 +3237,32 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     boolean chasing = m.chasing;
 
                     if (wall) {
-                        //前面是墙：头顶那格是空的就能跳上去
-                        boolean openAbove = !isSolid(edgeX, bodyY - 1);
+                        double stepTop = stepTopAtColumn(edgeX, edgePoint, m.y);
+                        boolean canStep = m.onGround && m.vy >= 0
+                                && !Double.isNaN(stepTop)
+                                && !collidesAtColumn(edgeX, edgePoint, stepTop,
+                                m.height(), 0);
 
-                        if (openAbove && (m.onGround || m.vy < 0)) {
-                            //站地上就起跳，跳起来之后就往前挪
-                            if (m.onGround) m.vy = m.jumpPower(MOB_JUMP_POWER);
+                        if (canStep) {
+                            //半格台阶不用跳，直接迈上去
+                            m.y = stepTop;
                             m.x = nextX;
-                        } else {
+                        } else if (!Double.isNaN(stepTop)) {
+                            //跳在半空时也要被半格方块挡住，不能直接钻过去
                             m.walkDir = 0;
                             m.moving = false;
+                        } else {
+                            //前面是整格墙：跳上去以后要站的位置不能顶着方块
+                            boolean openAbove = !collidesAtColumn(edgeX, edgePoint,
+                                    bodyY, m.height(), 0);
+
+                            if (openAbove && (m.onGround || m.vy < 0)) {
+                                //站地上就起跳；先别急着往墙里塞，等脚高过墙顶再走过去
+                                if (m.onGround) m.vy = m.jumpPower(MOB_JUMP_POWER);
+                            } else {
+                                m.walkDir = 0;
+                                m.moving = false;
+                            }
                         }
                     } else if (hasGround) {
                         //前面没墙、脚下有地：放心走，一格台阶会自然掉下去
@@ -2202,9 +3298,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     int edgeX = toRight
                             ? (int) Math.floor(nx + m.width() / 2)
                             : (int) Math.floor(nx - m.width() / 2);
-                    int edgeY = (int) Math.floor(m.y - 0.5);
+                    double edgePoint = toRight ? nx + m.width() / 2 : nx - m.width() / 2;
 
-                    if (!isSolid(edgeX, edgeY)) {
+                    if (!collidesAtColumn(edgeX, edgePoint, m.y, m.height(), 0)) {
                         m.x = nx;
                     }
                 }
@@ -2217,9 +3313,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 int edgeX = m.vx > 0
                         ? (int) Math.floor(nextX + m.width() / 2)
                         : (int) Math.floor(nextX - m.width() / 2);
-                int edgeY = (int) Math.floor(m.y - 0.5);
+                double edgePoint = m.vx > 0
+                        ? nextX + m.width() / 2 : nextX - m.width() / 2;
 
-                if (isSolid(edgeX, edgeY)) {
+                if (collidesAtColumn(edgeX, edgePoint, m.y, m.height(), 0)) {
                     m.vx = 0;
                 } else {
                     m.x = nextX;
@@ -2243,10 +3340,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     //飞出地图上下边界就别去了
                     boolean outOfMap = nextY < 1 || nextY > mapHeigh - 1;
 
-                    //身子中间那一格要是实心，说明要撞进方块里了
+                    //身子（包括头顶）撞到方块就掉头
                     int checkX = (int) Math.floor(m.x);
-                    int checkY = (int) Math.floor(nextY - m.height() / 2);
-                    boolean intoBlock = isSolid(checkX, checkY);
+                    boolean intoBlock = collidesAtColumn(checkX, m.x, nextY, m.height(), 0);
 
                     //离出生高度太远，或者上面任一条成立，就掉头
                     if (outOfMap || intoBlock || Math.abs(nextY - m.hoverY) > 1.5) {
@@ -2278,22 +3374,41 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 //下落途中记一下到过的最高点
                 if (m.y < m.fallPeakY) m.fallPeakY = m.y;
 
-                if (m.vy > 0 && isSolid(cellX, (int) Math.floor(nextY))) {
-                    //落地结算摔伤：5 格起步 1 点，每多一格多 1 点
-                    //泡水里不算摔，落水不受这个伤
-                    int fall = (int) Math.floor(nextY - m.fallPeakY);
+                if (m.vy < 0) {
+                    //往上跳时头顶被挡住就停在下面，别穿过去
+                    int headY = (int) Math.floor(nextY - m.height());
+                    //用身体中线判天花板；短腿生物贴着墙跳时，墙本身不能算成头顶方块
+                    double ceiling = blockBottomAtPoint((int) Math.floor(m.x),
+                            headY, 0, m.x);
 
-                    if (!wet && fall > 4) {
-                        m.health -= fall - 4;
-                        m.hurtTime = 5;
+                    if (!Double.isNaN(ceiling)) {
+                        m.y = ceiling + m.height();
+                        m.vy = 0;
+                    } else {
+                        m.y = nextY;
                     }
-
-                    m.y = (int) Math.floor(nextY);
-                    m.vy = 0;
-                    m.onGround = true;
-                } else {
-                    m.y = nextY;
                     m.onGround = false;
+                } else {
+                    double support = supportTopForSpan(m.x - m.width() / 2,
+                            m.x + m.width() / 2, nextY, 0);
+
+                    if (m.vy > 0 && !Double.isNaN(support)) {
+                        //落地结算摔伤：5 格起步 1 点，每多一格多 1 点
+                        //泡水里不算摔，落水不受这个伤
+                        int fall = (int) Math.floor(nextY - m.fallPeakY);
+
+                        if (!wet && fall > 4) {
+                            m.health -= fall - 4;
+                            m.hurtTime = 5;
+                        }
+
+                        m.y = support;
+                        m.vy = 0;
+                        m.onGround = true;
+                    } else {
+                        m.y = nextY;
+                        m.onGround = false;
+                    }
                 }
 
                 //贴地或者泡水就把记录点对齐，别把以前的落差攒着
@@ -2578,15 +3693,50 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //砍一只动物
     private void hitMob(Mob m) {
+        hitMob(m, m.x, m.y - 1.0);
+    }
+
+    private void hitMob(Mob m, double hitX, double hitY) {
         long now = System.currentTimeMillis();
 
         //冷却按手里武器的原版攻击速度来
         if (now - lastHitTime < attackCooldownMs()) return;
         lastHitTime = now;
 
-        m.health -= damageAfterMobArmor(m, meleeDamage());
+        if (m.type == Mob.ENDER_DRAGON && m.dragonPhase == Mob.DRAGON_DYING) return;
+
+        double rawDamage = meleeDamage();
+
+        //原版龙只有头和脖子吃满伤害，身体/尾巴要打四折，还至少保留 1 点
+        if (m.type == Mob.ENDER_DRAGON) {
+            boolean headOrNeck = false;
+            double[][] boxes = MobRenderer.dragonHitBoxes(m);
+            for (int i = 0; i < 2; i++) {
+                double[] box = boxes[i];
+                if (hitX >= box[0] && hitX <= box[2] && hitY >= box[1] && hitY <= box[3]) {
+                    headOrNeck = true;
+                    break;
+                }
+            }
+            if (!headOrNeck) {
+                rawDamage = rawDamage / 4.0 + Math.min(rawDamage, 1.0);
+            }
+        }
+
+        double dragonDamage = damageAfterMobArmor(m, rawDamage);
+        m.health -= dragonDamage;
         m.hurtTime = 5;
         m.fleeTime = 4;
+
+        //原版：坐在祭坛上累计被打掉 25% 最大生命就强制起飞
+        if (m.type == Mob.ENDER_DRAGON && (m.dragonPhase == Mob.DRAGON_SITTING_FLAMING
+                || m.dragonPhase == Mob.DRAGON_SITTING_SCANNING
+                || m.dragonPhase == Mob.DRAGON_SITTING_ATTACKING)) {
+            m.dragonSittingDamage += dragonDamage;
+            if (m.dragonSittingDamage > m.maxHealth * 0.25) {
+                setDragonPhase(m, Mob.DRAGON_TAKEOFF);
+            }
+        }
 
         //近战命中扣耐久：剑/锄 1，斧/镐/铲 2，剪刀和空手不扣
         ItemStack meleeWeapon = hotbar[selectedSlot];
@@ -2775,8 +3925,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 break;
 
             case Mob.ENDER_DRAGON:
-                //原版龙蛋是刷在传送门上的，这里直接掉了，算是简化
-                dropIf(GameMap.DRAGON_EGG, 1, x, y);
+                //龙蛋在死亡动画结束时放到祭坛顶上，不再额外掉一个
                 break;
 
             default:
@@ -3172,6 +4321,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (gameMap.isNether() && gameMap.getNetherSpawnX() >= 0) {
             spawnX = gameMap.getNetherSpawnX();
             playerX = spawnX + 0.5;
+        } else if (gameMap.isEnd() && gameMap.getEndSpawnX() >= 0) {
+            spawnX = gameMap.getEndSpawnX();
+            playerX = spawnX + 0.5;
         } else {
             playerX = spawnX;
         }
@@ -3271,6 +4423,46 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return isSolidAt(gridX, gridY, 0);
     }
 
+    //末影人式瞬移：把龙蛋挪到附近某个完整方块上面
+    private boolean teleportDragonEgg(int x, int y, int layer) {
+        //瞬移落点统一挑第 0 层的完整方块，玩家不用切层就能继续处理
+        int destinationLayer = 0;
+
+        for (int attempt = 0; attempt < 96; attempt++) {
+            int tx = x + random.nextInt(33) - 16;
+            int ty = y + random.nextInt(17) - 8;
+
+            if (tx == x && ty == y) continue;
+            if (!isValidGrid(tx, ty) || ty + 1 >= mapHeigh) continue;
+            if (gameMap.getBlock(tx, ty, destinationLayer) != GameMap.AIR) continue;
+            if (!isFullBlockForDragonEgg(tx, ty + 1, destinationLayer)) continue;
+            if (playerOccupiesCell(tx, ty)) continue;
+
+            spawnTeleportParticles(x + 0.5, y + 0.5);
+            gameMap.setBlock(x, y, layer, GameMap.AIR);
+            gameMap.setBlock(tx, ty, destinationLayer, GameMap.DRAGON_EGG);
+            spawnTeleportParticles(tx + 0.5, ty + 0.5);
+            return true;
+        }
+        return false;
+    }
+
+    //龙蛋只把完整方块当落脚点；半砖、楼梯、活板门、栅栏、床、火把都不算
+    private boolean isFullBlockForDragonEgg(int gridX, int gridY, int layer) {
+        if (!isValidGrid(gridX, gridY)) return false;
+        int block = gameMap.getBlock(gridX, gridY, layer);
+        if (!isSolidAt(gridX, gridY, layer)) return false;
+
+        if (GameMap.isStairsBlock(block) || GameMap.isTrapdoorBlock(block)) return false;
+        if (GameMap.isSlabBlock(block)
+                && gameMap.getSlabState(gridX, gridY, layer) != GameMap.SLAB_DOUBLE) return false;
+        if (block == GameMap.IRON_BARS || GameMap.isFenceOrWallBlock(block)
+                || block == GameMap.WHITE_CARPET
+                || block == GameMap.RED_BED || block == GameMap.RED_BED_HEAD
+                || block == GameMap.DRAGON_EGG) return false;
+        return true;
+    }
+
     //某一层的这格算不算挡住（水、岩浆、火、植物都能穿过去）
     private boolean isSolidAt(int gridX, int gridY, int layer) {
         int block = gameMap.getBlock(gridX, gridY, layer);
@@ -3280,9 +4472,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         return block != GameMap.AIR && block != GameMap.WATER && block != GameMap.LAVA
                 && block != GameMap.TORCH
+                && block != GameMap.WHITE_CARPET
                 && block != GameMap.FIRE
                 && block != GameMap.SOUL_FIRE
                 && block != GameMap.NETHER_PORTAL
+                && block != GameMap.END_CRYSTAL
                 && block != GameMap.SAPLING_BLOCK && block != GameMap.BIRCH_SAPLING_BLOCK
                 && !BlockRenderer.isCrop(block)
                 && !BlockRenderer.isPlant(block);
@@ -3297,15 +4491,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private boolean isInWater() {
         int x1 = (int) Math.floor(playerX);
         int x2 = (int) Math.floor(playerX + 0.49);
-        int feet = (int) Math.floor(playerY - 0.2);
+        int feet = (int) Math.floor(playerY);
+        int slightlyLower = (int) Math.floor(playerY - 0.2);
 
+        //脚所在格和脚下半格都算；1 格深的水里站着也能继续往上浮
         return gameMap.getBlock(x1, feet, 0) == GameMap.WATER
-                || gameMap.getBlock(x2, feet, 0) == GameMap.WATER;
+                || gameMap.getBlock(x2, feet, 0) == GameMap.WATER
+                || gameMap.getBlock(x1, slightlyLower, 0) == GameMap.WATER
+                || gameMap.getBlock(x2, slightlyLower, 0) == GameMap.WATER;
     }
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
+
+        //生物/玩家的贴图光照也跟着维度走；末地用原版的 0.25 环境光
+        MobRenderer.setEndAmbient(gameMap.isEnd());
 
         int gridX = getGridX(mouseX);
         int gridY = getGridY(mouseY);
@@ -3345,6 +4546,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             skyR = 33;
             skyG = 8;
             skyB = 8;
+        }
+        //末地固定时间、没有天光；空背景用原版雾色
+        if (gameMap.isEnd()) {
+            skyR = END_FOG.getRed();
+            skyG = END_FOG.getGreen();
+            skyB = END_FOG.getBlue();
         }
 
         g.setColor(new Color(skyR, skyG, skyB));
@@ -3404,6 +4611,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             HudRenderer.drawItemIcon(g, d.type, d.count, dropX, dropY, dropSize);
         }
 
+        //点燃的 TNT：和沙子一样在下落，引信期间间歇闪白
+        for (PrimedTnt t : primedTnts) {
+            int tntX = (int) ((t.x - cameraX) * blockSize);
+            int tntY = (int) ((t.y - cameraY) * blockSize);
+
+            java.awt.image.BufferedImage[] tnt = Textures.BLOCK_IMAGES.get(GameMap.TNT);
+            if (tnt != null && t.layer >= 0 && t.layer < tnt.length && tnt[t.layer] != null) {
+                g.drawImage(tnt[t.layer], tntX, tntY, blockSize, blockSize, null);
+            }
+
+            if (t.age % 0.85 < 0.15) {
+                g.setColor(new Color(255, 255, 255, 165));
+                g.fillRect(tntX, tntY, blockSize, blockSize);
+            }
+        }
+
         //下坠中的沙子砂砾，画在方块上面
         for (FallingSand s : fallingSands) {
             int sandX = (int) ((s.x - cameraX) * blockSize);
@@ -3421,12 +4644,22 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int fy = (int) ((f.y - cameraY) * blockSize);
             int r = f.big ? blockSize / 3 : blockSize / 5;
 
-            g.setColor(new java.awt.Color(255, 140, 40, 170));
-            g.fillOval(fx - r, fy - r, r * 2, r * 2);
+            if (f.dragon) {
+                g.setColor(new java.awt.Color(170, 80, 235, 190));
+                g.fillOval(fx - r, fy - r, r * 2, r * 2);
 
-            g.setColor(new java.awt.Color(255, 220, 120));
-            g.fillOval(fx - r / 2, fy - r / 2, r, r);
+                g.setColor(new java.awt.Color(245, 190, 255));
+                g.fillOval(fx - r / 2, fy - r / 2, r, r);
+            } else {
+                g.setColor(new java.awt.Color(255, 140, 40, 170));
+                g.fillOval(fx - r, fy - r, r * 2, r * 2);
+
+                g.setColor(new java.awt.Color(255, 220, 120));
+                g.fillOval(fx - r / 2, fy - r / 2, r, r);
+            }
         }
+
+        drawDragonBreathClouds(g);
 
         //箭：按飞行方向转着画
         for (Arrow a : arrows) {
@@ -3482,6 +4715,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 }
             }
         }
+
+        //死亡光束画在玩家和龙后面，龙身上的空洞能透出光
+        drawDragonDeathRays(g);
 
         //玩家：站着看正面，走起来看侧面
         int pixelX = (int) ((playerX - cameraX) * blockSize);
@@ -3593,6 +4829,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
+        drawDragonCrystalBeams(g);
+
         //光灵箭的发光描边：亮黄、实色，和层级用的半透明纯黄区分开
         Color spectralGlow = new Color(255, 250, 70, 255);
         for (Mob m : mobs) {
@@ -3648,6 +4886,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (p.image != null) {
                 g.drawImage(p.image, px, py, p.size, p.size, null);
+            } else if (p.snowflake) {
+                drawSnowflakeParticle(g, px, py, p.size);
             } else if (p.star) {
                 //四棱星：一横一竖拼个十字
                 int arm = Math.max(1, p.size / 3);
@@ -3666,22 +4906,37 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //最外边那层最后画，盖在玩家和生物上面
         boolean coveredByOuter = isOuterLayerCoveringPlayer();
 
-        for (int x = startX; x < endX; x++) {
-            for (int y = startY; y < endY; y++) {
-                int block = gameMap.getBlock(x, y, GameMap.OUTER_LAYER);
-                if (block == GameMap.AIR) continue;
+        if (coveredByOuter) {
+            //玩家走进被遮住的区域，整层变半透明。
+            //先把这一层按正常明暗完整画到离屏图层，再统一乘 0.45；
+            //不能直接带 0.45 逐笔画，否则压暗的黑色会先和背景混合，明暗被冲淡。
+            BufferedImage outerLayer = new BufferedImage(getWidth(), getHeight(),
+                    BufferedImage.TYPE_INT_ARGB);
+            Graphics2D lg = outerLayer.createGraphics();
+            for (int x = startX; x < endX; x++) {
+                for (int y = startY; y < endY; y++) {
+                    int block = gameMap.getBlock(x, y, GameMap.OUTER_LAYER);
+                    if (block == GameMap.AIR) continue;
+                    renderer.draw(lg, x, y, GameMap.OUTER_LAYER, block, true);
+                }
+            }
+            lg.dispose();
 
-                if (coveredByOuter) {
-                    //玩家走进被它遮住的区域，整层都变半透明
-                    Graphics2D g2 = (Graphics2D) g.create();
-                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f));
-                    renderer.draw(g2, x, y, GameMap.OUTER_LAYER, block, true);
-                    g2.dispose();
-                } else {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f));
+            g2.drawImage(outerLayer, 0, 0, null);
+            g2.dispose();
+        } else {
+            for (int x = startX; x < endX; x++) {
+                for (int y = startY; y < endY; y++) {
+                    int block = gameMap.getBlock(x, y, GameMap.OUTER_LAYER);
+                    if (block == GameMap.AIR) continue;
                     renderer.draw(g, x, y, GameMap.OUTER_LAYER, block, true);
                 }
             }
         }
+
+        drawPermanentHighlights(g, startX, endX, startY, endY);
 
         if (!dead && isValidGrid(gridX, gridY)) {
             boolean reachable = isWithinReach(gridX, gridY);
@@ -3705,8 +4960,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
             }
 
-            //调试模式下把光标真正指着的方块或生物轮廓描出来
-            if (debugInfoVisible) drawTargetOutline(g);
+            //光标真正指着的方块或生物轮廓，平时就描出来
+            drawTargetOutline(g);
 
             //鼠标指着动物时画个剑标，表示攻击冷却
             drawAttackIndicator(g);
@@ -3721,6 +4976,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //下界传送门的紫色读条遮罩（在 HUD 下面，不挡状态栏）
             drawNetherPortalOverlay(g);
 
+            drawDragonBossBar(g);
+
             HudRenderer.draw(g, getWidth(), getHeight(),
                 hp, maxHp, hg, maxHg, am, maxAm,
                 saturation, hurtFlash, foodFlash, hasHungerEffect(),
@@ -3733,6 +4990,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         drawHotbarName(g);
+        drawActionMessage(g);
 
         if (inventoryOpen || tableOpen) drawInventory(g);
         if (furnaceOpen) drawFurnacePanel(g);
@@ -3851,6 +5109,34 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int x = (getWidth() - size.width) / 2;
         int y = getHeight() - 124;
         drawNamePanel(g, hotbarName, x, y, (float) alpha);
+    }
+
+    private void showActionMessage(String message, double seconds) {
+        actionMessage = message;
+        actionMessageTime = Math.max(0, seconds);
+    }
+
+    private void updateActionMessage(double deltaTime) {
+        if (actionMessageTime > 0) {
+            actionMessageTime -= deltaTime * 0.016;
+            if (actionMessageTime <= 0) actionMessageTime = 0;
+        }
+    }
+
+    private void drawActionMessage(Graphics g) {
+        if (actionMessageTime <= 0 || actionMessage == null || actionMessage.isEmpty()) return;
+
+        int centerX = getWidth() / 2;
+        int y = getHeight() - 152;
+
+        g.setFont(new Font("微软雅黑", Font.BOLD, 18));
+        FontMetrics fm = g.getFontMetrics();
+        int textW = fm.stringWidth(actionMessage);
+
+        g.setColor(new Color(0, 0, 0, 160));
+        g.fillRoundRect(centerX - textW / 2 - 14, y - 22, textW + 28, 34, 8, 8);
+        g.setColor(new Color(255, 255, 255, 235));
+        g.drawString(actionMessage, centerX - textW / 2, y);
     }
 
     //右上角的饥饿效果小图标，打开背包时会换成背包右边的效果列表
@@ -5442,6 +6728,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //药水按原版不叠放，喝完才好直接换玻璃瓶
         if (type == GameMap.POTION_FIRE_RESISTANCE
                 || type == GameMap.SPLASH_POTION_FIRE_RESISTANCE) return false;
+        if (type == GameMap.RED_BED) return false;
         return true;
     }
 
@@ -5523,6 +6810,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int type = stack.type;
 
         if (type == GameMap.SHIELD) return true;
+        if (type == GameMap.DRAGON_DEATH_PREVIEW) return true;
+        if (type == GameMap.GLASS_BOTTLE) {
+            return hasDragonBreathAtCell(getGridX(mouseX), getGridY(mouseY));
+        }
         //金锭用来右键猪灵交易，不给它一个右键资格的话主手会直接跳过
         if (type == GameMap.GOLD_INGOT) return true;
         if (type == GameMap.POTION_FIRE_RESISTANCE) return true;
@@ -5867,6 +7158,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.BIRCH_SAPLING_BLOCK) return 0;
 
         if (blockType == GameMap.SNOW) return 0.2;
+        if (blockType == GameMap.GLASS) return 0.3;
+        if (blockType == GameMap.WHITE_CARPET) return 0.1;
         if (blockType == GameMap.LEAVES) return 0.2;
         if (blockType == GameMap.BIRCH_LEAVES) return 0.2;
 
@@ -5895,7 +7188,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.SOUL_SAND || blockType == GameMap.SOUL_SOIL) return 0.5;
         if (blockType == GameMap.NETHER_BRICKS
                 || blockType == GameMap.NETHER_BRICK_STAIRS
-                || blockType == GameMap.NETHER_BRICK_FENCE) return 2.0;
+                || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.OAK_FENCE
+                || blockType == GameMap.BIRCH_FENCE
+                || blockType == GameMap.COBBLESTONE_WALL) return 2.0;
+        if (blockType == GameMap.OAK_STAIRS || blockType == GameMap.BIRCH_STAIRS
+                || blockType == GameMap.OAK_SLAB || blockType == GameMap.BIRCH_SLAB
+                || blockType == GameMap.NETHER_BRICK_SLAB) return 2.0;
+        if (blockType == GameMap.COBBLESTONE_STAIRS
+                || blockType == GameMap.COBBLESTONE_SLAB) return 2.0;
+        if (blockType == GameMap.DEEPSLATE_STAIRS
+                || blockType == GameMap.DEEPSLATE_SLAB) return 3.0;
         if (blockType == GameMap.NETHER_QUARTZ_ORE) return 3.0;
         if (blockType == GameMap.QUARTZ_BLOCK) return 0.8;
         if (blockType == GameMap.GLOWSTONE) return 0.3;
@@ -5907,7 +7210,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.OBSIDIAN) return 50;
         if (blockType == GameMap.CRYING_OBSIDIAN) return 50;
         if (blockType == GameMap.DRIED_GHAST) return 0.5;
+        if (blockType == GameMap.RED_BED || blockType == GameMap.RED_BED_HEAD) return 0.2;
+        if (blockType == GameMap.TNT) return 0;
         if (blockType == GameMap.DEEPSLATE) return 3.0;
+        if (blockType == GameMap.END_STONE) return 3.0;
+        if (blockType == GameMap.IRON_BARS) return 5.0;
+        //末地水晶和原版一样，随手打一下就会炸
+        if (blockType == GameMap.END_CRYSTAL) return 0.0;
+        if (blockType == GameMap.DRAGON_EGG) return 3.0;
 
         if (blockType == GameMap.COAL_ORE) return 3.0;
         if (blockType == GameMap.COPPER_ORE) return 3.0;
@@ -5975,6 +7285,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.NETHER_BRICKS
                 || blockType == GameMap.NETHER_BRICK_STAIRS
                 || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.COBBLESTONE_WALL
+                || blockType == GameMap.DEEPSLATE_STAIRS
+                || blockType == GameMap.DEEPSLATE_SLAB
+                || blockType == GameMap.NETHER_BRICK_SLAB
+                || blockType == GameMap.END_STONE
+                || blockType == GameMap.IRON_BARS
                 || blockType == GameMap.NETHER_QUARTZ_ORE
                 || blockType == GameMap.QUARTZ_BLOCK
                 || blockType == GameMap.NETHER_GOLD_ORE
@@ -6028,7 +7344,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (isAxe && (blockType == GameMap.WOOD || blockType == GameMap.PLANKS
                 || blockType == GameMap.BIRCH_WOOD || blockType == GameMap.BIRCH_PLANKS
                 || blockType == GameMap.CRAFTING_TABLE || blockType == GameMap.CHEST
-                || blockType == GameMap.OAK_TRAPDOOR || blockType == GameMap.BIRCH_TRAPDOOR)) return speed;
+                || blockType == GameMap.OAK_TRAPDOOR || blockType == GameMap.BIRCH_TRAPDOOR
+                || blockType == GameMap.OAK_FENCE || blockType == GameMap.BIRCH_FENCE
+                || GameMap.isWoodStairsOrSlab(blockType))) return speed;
 
         if (isPickaxe && (blockType == GameMap.STONE || blockType == GameMap.COBBLESTONE
                 || blockType == GameMap.OBSIDIAN || blockType == GameMap.FURNACE
@@ -6042,8 +7360,16 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.BLACKSTONE || blockType == GameMap.GILDED_BLACKSTONE
                 || blockType == GameMap.NETHER_BRICKS || blockType == GameMap.NETHER_BRICK_STAIRS
                 || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.COBBLESTONE_WALL
                 || blockType == GameMap.NETHER_QUARTZ_ORE || blockType == GameMap.QUARTZ_BLOCK
-                || blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.MAGMA_BLOCK)) return speed;
+                || blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.MAGMA_BLOCK
+                || blockType == GameMap.COBBLESTONE_STAIRS
+                || blockType == GameMap.COBBLESTONE_SLAB
+                || blockType == GameMap.DEEPSLATE_STAIRS
+                || blockType == GameMap.DEEPSLATE_SLAB
+                || blockType == GameMap.NETHER_BRICK_SLAB
+                || blockType == GameMap.END_STONE
+                || blockType == GameMap.IRON_BARS)) return speed;
 
         if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK
                 || blockType == GameMap.SAND || blockType == GameMap.GRAVEL
@@ -6110,7 +7436,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 if (air > 0) {
                     air = Math.max(0, air - 2);
-                    airBurstIndex = Math.min(MAX_AIR / 2 - 1, (air + 1) / 2);
+                    //气泡从左边开始破，碎裂图落在刚空出来的那一格
+                    int bubbles = (air + 1) / 2;
+                    airBurstIndex = Math.max(0, Math.min(MAX_AIR / 2 - 1,
+                            MAX_AIR / 2 - 1 - bubbles));
                     airBurstTimer = 8;
                 } else {
                     //跟原版一样，气泡空了就开始掉血
@@ -6552,6 +7881,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //树叶挖了不给，石头和别的方块掉自己
         if (blockType == GameMap.LEAVES || blockType == GameMap.BIRCH_LEAVES) return -1;
+        if (blockType == GameMap.RED_BED || blockType == GameMap.RED_BED_HEAD) return GameMap.RED_BED;
+        if (blockType == GameMap.END_CRYSTAL) return -1;
+        if (blockType == GameMap.GLASS) return -1;
 
         return blockType;
     }
@@ -6564,6 +7896,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.BLACKSTONE || blockType == GameMap.GILDED_BLACKSTONE
                 || blockType == GameMap.NETHER_BRICKS || blockType == GameMap.NETHER_BRICK_STAIRS
                 || blockType == GameMap.NETHER_BRICK_FENCE
+                || blockType == GameMap.COBBLESTONE_WALL
+                || blockType == GameMap.DEEPSLATE_STAIRS
+                || blockType == GameMap.DEEPSLATE_SLAB
+                || blockType == GameMap.NETHER_BRICK_SLAB
+                || blockType == GameMap.END_STONE
+                || blockType == GameMap.IRON_BARS
                 || blockType == GameMap.NETHER_QUARTZ_ORE || blockType == GameMap.QUARTZ_BLOCK
                 || blockType == GameMap.NETHER_GOLD_ORE || blockType == GameMap.MAGMA_BLOCK) return 1;
 
@@ -6673,6 +8011,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int currentGridY = getGridY(mouseY);
 
             int targetBlock = gameMap.getBlock(currentGridX, currentGridY, currentLayer);
+            boolean targetTop = cursorTopHalf(currentGridX, currentGridY);
 
             if (!isValidGrid(currentGridX, currentGridY) || targetBlock == GameMap.AIR
                     || !isWithinReach(currentGridX, currentGridY)) {
@@ -6681,15 +8020,38 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 return;
             }
 
+            //龙蛋挖不掉：刚开始挖就瞬移到附近的完整方块上
+            if (targetBlock == GameMap.DRAGON_EGG) {
+                teleportDragonEgg(currentGridX, currentGridY, currentLayer);
+                breakProgress = 0;
+                breakTargetX = -1;
+                return;
+            }
+
+            //半砖只挖光标选中的那一半；单砖点空的那半不算挖到
+            if (GameMap.isSlabBlock(targetBlock)) {
+                int state = gameMap.getSlabState(currentGridX, currentGridY, currentLayer);
+                boolean selectedExists = state == GameMap.SLAB_DOUBLE
+                        || (state == GameMap.SLAB_BOTTOM && !targetTop)
+                        || (state == GameMap.SLAB_TOP && targetTop);
+                if (!selectedExists) {
+                    breakProgress = 0;
+                    breakTargetX = -1;
+                    return;
+                }
+            }
+
             if (hasBlockBelow(currentGridX, currentGridY, currentLayer)) {
                 breakProgress = 0;
                 breakTargetX = -1;
                 return;
             }
 
-            if (currentGridX != breakTargetX || currentGridY != breakTargetY) {
+            if (currentGridX != breakTargetX || currentGridY != breakTargetY
+                    || (GameMap.isSlabBlock(targetBlock) && targetTop != breakTargetTop)) {
                 breakTargetX = currentGridX;
                 breakTargetY = currentGridY;
+                breakTargetTop = targetTop;
                 breakProgress = 0;
             }
             //一直按着就一直在挖，挥臂动画别断
@@ -6709,7 +8071,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (isBreak) {
                 int brokenType = gameMap.getBlock(currentGridX, currentGridY, currentLayer);
 
-                gameMap.setBlock(currentGridX, currentGridY, currentLayer, GameMap.AIR);
+                if (isBedBlock(brokenType)) {
+                    removeBedPartner(currentGridX, currentGridY, currentLayer, brokenType);
+                }
+                if (GameMap.isSlabBlock(brokenType)
+                        && gameMap.getSlabState(currentGridX, currentGridY, currentLayer)
+                        == GameMap.SLAB_DOUBLE) {
+                    //双半砖只掉选中的那一半，另一半留下
+                    gameMap.setSlabState(currentGridX, currentGridY, currentLayer,
+                            targetTop ? GameMap.SLAB_BOTTOM : GameMap.SLAB_TOP);
+                } else {
+                    gameMap.setBlock(currentGridX, currentGridY, currentLayer, GameMap.AIR);
+                }
+
+                //末地水晶碎了会爆炸，顺便把龙打疼并让它来扫射
+                if (brokenType == GameMap.END_CRYSTAL) {
+                    onEndCrystalDestroyed(currentGridX, currentGridY, currentLayer);
+                }
 
                 //能不能挖下东西，取决于手上有没有对路的镐
                 int drop = dropOf(brokenType);
@@ -6804,7 +8182,184 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return GameMap.isBlockType(currentItem.type);
     }
 
+    //半砖物品只有一个编号，放的时候按光标决定上半/下半；同一材料能叠成双半砖
+    private boolean tryPlaceSlab(int gridX, int gridY, int layer, ItemStack item, boolean top) {
+        int slabId = item.type;
+        if (!GameMap.isSlabBlock(slabId)) return false;
+
+        int here = gameMap.getBlock(gridX, gridY, layer);
+        int state;
+
+        if (here == GameMap.AIR || here == GameMap.WATER || here == GameMap.LAVA) {
+            state = top ? GameMap.SLAB_TOP : GameMap.SLAB_BOTTOM;
+        } else if (here == slabId) {
+            int oldState = gameMap.getSlabState(gridX, gridY, layer);
+            if (oldState == GameMap.SLAB_DOUBLE) return false;
+            if (top && oldState == GameMap.SLAB_BOTTOM) state = GameMap.SLAB_DOUBLE;
+            else if (!top && oldState == GameMap.SLAB_TOP) state = GameMap.SLAB_DOUBLE;
+            else return false;
+        } else {
+            return false;
+        }
+
+        if (layer == 0 && playerOccupiesCell(gridX, gridY)) return false;
+
+        gameMap.setBlock(gridX, gridY, layer, slabId);
+        gameMap.setSlabState(gridX, gridY, layer, state);
+
+        item.count--;
+        if (item.count <= 0) setHandItem(useHand, null);
+
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
     //右键放方块，放完扣数量
+    private boolean isBedBlock(int block) {
+        return block == GameMap.RED_BED || block == GameMap.RED_BED_HEAD;
+    }
+
+    //放置方块时看光标在玩家左边还是右边，不沿用上一帧走动/挖掘的朝向
+    private boolean placementFacingLeft() {
+        double mouseWorldX = cameraX + mouseX / (double) blockSize;
+        return mouseWorldX < playerX + 0.25;
+    }
+
+    //鼠标落在目标格的上半还是下半、左半还是右半
+    private boolean cursorTopHalf(int gridX, int gridY) {
+        double mouseWorldY = cameraY + mouseY / (double) blockSize;
+        return mouseWorldY - gridY < 0.5;
+    }
+
+    private boolean cursorLeftHalf(int gridX, int gridY) {
+        double mouseWorldX = cameraX + mouseX / (double) blockSize;
+        return mouseWorldX - gridX < 0.5;
+    }
+
+    private int[] bedPartner(int x, int y, int layer, int blockType) {
+        int other = blockType == GameMap.RED_BED ? GameMap.RED_BED_HEAD : GameMap.RED_BED;
+        int partnerDx = gameMap.getBedPartnerDx(x, y, layer);
+
+        if (partnerDx != 0) {
+            int nx = x + partnerDx;
+            return gameMap.getBlock(nx, y, layer) == other ? new int[]{nx, y} : null;
+        }
+
+        //旧存档没有方向记录，才退回到看左右邻居
+        if (gameMap.getBlock(x - 1, y, layer) == other) return new int[]{x - 1, y};
+        if (gameMap.getBlock(x + 1, y, layer) == other) return new int[]{x + 1, y};
+        return null;
+    }
+
+    private void removeBedPartner(int x, int y, int layer, int blockType) {
+        int[] partner = bedPartner(x, y, layer, blockType);
+        gameMap.clearBedCell(x, y, layer);
+        if (partner != null) {
+            gameMap.setBlock(partner[0], partner[1], layer, GameMap.AIR);
+            gameMap.clearBedCell(partner[0], partner[1], layer);
+        }
+    }
+
+    private boolean hasSupportBelowAt(int x, int y, int layer) {
+        if (y + 1 >= mapHeigh) return true;
+        return isSolidAt(x, y + 1, layer);
+    }
+
+    private boolean playerOccupiesCell(int x, int y) {
+        int pLeft = (int) playerX;
+        int pRight = (int) (playerX + 0.5);
+        int pTop = (int) (playerY - 1.9);
+        int pBottom = (int) playerY;
+        return x >= pLeft && x <= pRight && y >= pTop && y <= pBottom;
+    }
+
+    //床：脚放在准星格，头朝玩家面向的方向
+    private boolean tryPlaceBed(int footX, int footY, int layer, ItemStack item) {
+        int headX = footX + (placementFacingLeft() ? -1 : 1);
+
+        if (!isValidGrid(footX, footY) || !isValidGrid(headX, footY)) return false;
+        if (gameMap.getBlock(footX, footY, layer) != GameMap.AIR
+                || gameMap.getBlock(headX, footY, layer) != GameMap.AIR) return false;
+        if (hasBlockBelow(footX, footY, layer) || hasBlockBelow(headX, footY, layer)) return false;
+        if (!hasSupportBelowAt(footX, footY, layer)
+                || !hasSupportBelowAt(headX, footY, layer)) return false;
+        if (layer == 0 && (playerOccupiesCell(footX, footY) || playerOccupiesCell(headX, footY))) {
+            return false;
+        }
+
+        gameMap.setBlock(footX, footY, layer, GameMap.RED_BED);
+        gameMap.setBlock(headX, footY, layer, GameMap.RED_BED_HEAD);
+        gameMap.setBedPair(footX, footY, headX, footY, layer);
+
+        item.count--;
+        if (item.count <= 0) setHandItem(useHand, null);
+
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
+    private double distanceToBed(int x, int y, int layer) {
+        double cx = x + 0.5;
+        double cy = y + 0.5;
+        double best = Math.sqrt((playerX - cx) * (playerX - cx)
+                + (playerY - cy) * (playerY - cy));
+
+        int block = gameMap.getBlock(x, y, layer);
+        int[] partner = bedPartner(x, y, layer, block);
+        if (partner != null) {
+            double px = partner[0] + 0.5;
+            double py = partner[1] + 0.5;
+            best = Math.min(best, Math.sqrt((playerX - px) * (playerX - px)
+                    + (playerY - py) * (playerY - py)));
+        }
+        return best;
+    }
+
+    private boolean monsterNearBed(int x, int y, int layer) {
+        double cx = x + 0.5;
+        double cy = y + 0.5;
+
+        for (Mob m : mobs) {
+            if (m.health <= 0 || m.dying || m.friendly()) continue;
+            double dx = m.x - cx;
+            double dy = (m.y - m.height() / 2) - cy;
+            if (dx * dx + dy * dy <= 8.0 * 8.0) return true;
+        }
+        return false;
+    }
+
+    private boolean tryUseBed(int x, int y, int layer) {
+        int block = gameMap.getBlock(x, y, layer);
+        if (!isBedBlock(block)) return false;
+
+        if (distanceToBed(x, y, layer) > 3.0) {
+            showActionMessage("离床太远", 2.0);
+            return true;
+        }
+
+        //目前只有下界维度；以后接末地时，这里一起走爆炸分支
+        if (gameMap.isNether() || gameMap.isEnd()) {
+            explodeBed(x, y, layer, block);
+            return true;
+        }
+
+        if (monsterNearBed(x, y, layer)) {
+            showActionMessage("你现在不能休息，周围有怪物在游荡", 2.5);
+            return true;
+        }
+
+        if (!isNight() && weather != WEATHER_THUNDER) {
+            showActionMessage("你只能在夜间或雷雨时入睡", 2.0);
+            return true;
+        }
+
+        worldTime = 0.0;
+        gameDay++;
+        return true;
+    }
+
     private void plantBlock() {
         if (isRightMouseDown) {
             int gridX = getGridX(mouseX);
@@ -6843,6 +8398,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
 
             int here = gameMap.getBlock(gridX, gridY, currentLayer);
+
+            if (currentItem.type == GameMap.RED_BED) {
+                tryPlaceBed(gridX, gridY, currentLayer, currentItem);
+                return;
+            }
 
             //拿刷怪蛋点地，就生一只出来
             int mobType = mobTypeOfEgg(currentItem.type);
@@ -6888,6 +8448,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             //打火石：先看点的是不是黑曜石传送门框，不是就在空气里生火
             if (currentItem.type == GameMap.FLINT_AND_STEEL) {
+                if (here == GameMap.TNT) {
+                    primeTntBlock(gridX, gridY, currentLayer, 4.0);
+                    useWeaponOnce(currentItem);
+                    isRightMouseDown = false;
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
                 if (tryLightNetherPortal(gridX, gridY, currentLayer)) {
                     useWeaponOnce(currentItem);
 
@@ -6929,6 +8498,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     && !hasSupportBelow(gridX, gridY)
                     && !hasBackgroundBlock(gridX, gridY)) return;
 
+            //半砖先按光标在目标格的上半还是下半来放
+            if (GameMap.isSlabBlock(currentItem.type)) {
+                tryPlaceSlab(gridX, gridY, currentLayer, currentItem,
+                        cursorTopHalf(gridX, gridY));
+                return;
+            }
+
             //空气能放；水和岩浆也能放，直接顶掉那格流体
             if (here == GameMap.AIR || here == GameMap.WATER || here == GameMap.LAVA) {
 
@@ -6949,8 +8525,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (currentItem.type == GameMap.BIRCH_SAPLING) placeType = GameMap.BIRCH_SAPLING_BLOCK;
 
                 gameMap.setBlock(gridX, gridY, currentLayer, placeType);
-                if (placeType == GameMap.NETHER_BRICK_STAIRS) {
-                    gameMap.setStairsFlipped(gridX, gridY, currentLayer, facingLeft);
+                if (GameMap.isStairsBlock(placeType)) {
+                    //点哪半边，哪半边就是实心；缺口在斜对角
+                    gameMap.setStairsFlipped(gridX, gridY, currentLayer,
+                            cursorLeftHalf(gridX, gridY));
+                    gameMap.setStairsInverted(gridX, gridY, currentLayer,
+                            cursorTopHalf(gridX, gridY));
                 }
                 currentItem.count--;
                 if (currentItem.count <= 0) setHandItem(useHand, null);
@@ -7163,6 +8743,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         if (here != GameMap.AIR && here != GameMap.WATER && here != GameMap.LAVA) return false;
 
+        //下界没有水：水桶倒下去立刻蒸发，只留下空桶
+        if (bucket.type == GameMap.WATER_BUCKET && gameMap.isNether()) {
+            if (here == GameMap.WATER) {
+                gameMap.setBlock(gx, gy, currentLayer, GameMap.AIR);
+                gameMap.setWaterLevel(gx, gy, currentLayer, 0);
+            }
+
+            spawnEvaporateParticles(gx, gy);
+            setHandItem(handIndex, new ItemStack(GameMap.BUCKET, 1));
+            swinging = true;
+            swingTime = 0;
+            return true;
+        }
+
         if (bucket.type == GameMap.WATER_BUCKET) {
             gameMap.setBlock(gx, gy, currentLayer, GameMap.WATER);
             gameMap.setWaterLevel(gx, gy, currentLayer, 0);
@@ -7288,6 +8882,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         if (!birch && Math.random() < 0.005) {
             spawnDroppedItem(GameMap.APPLE, 1, gridX, gridY);
+        }
+    }
+
+    //水在下界蒸发时冒出的白汽
+    private void spawnEvaporateParticles(int gridX, int gridY) {
+        for (int i = 0; i < 12; i++) {
+            double px = gridX + 0.2 + Math.random() * 0.6;
+            double py = gridY + 0.2 + Math.random() * 0.6;
+
+            Particle p = new Particle(px, py,
+                    (Math.random() - 0.5) * 0.025,
+                    -0.012 - Math.random() * 0.025,
+                    16 + (int) (Math.random() * 12),
+                    new java.awt.Color(205, 218, 224),
+                    5);
+
+            p.star = true;
+            p.gravity = false;
+            particles.add(p);
         }
     }
 
@@ -7552,6 +9165,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     if (!isValidGrid(x, y)) continue;
 
                     int type = gameMap.getBlock(x, y, layer);
+                    if (type == GameMap.DRAGON_EGG) {
+                        if (y + 1 < mapHeigh
+                                && gameMap.getBlock(x, y + 1, layer) == GameMap.AIR) {
+                            gameMap.setBlock(x, y, layer, GameMap.AIR);
+                            fallingSands.add(new FallingSand(x, y, type, layer));
+                        }
+                        continue;
+                    }
                     if (type != GameMap.SAND && type != GameMap.GRAVEL) continue;
                     if (y + 1 >= mapHeigh) continue;
 
@@ -7563,6 +9184,71 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 }
             }
         }
+    }
+
+    private void primeTntBlock(int x, int y, int layer, double fuse) {
+        gameMap.setBlock(x, y, layer, GameMap.AIR);
+        primedTnts.add(new PrimedTnt(x, y, layer, fuse));
+    }
+
+    private void updatePrimedTnts(double deltaTime) {
+        double seconds = deltaTime * 0.016;
+
+        for (int i = primedTnts.size() - 1; i >= 0; i--) {
+            PrimedTnt tnt = primedTnts.get(i);
+
+            tnt.age += seconds;
+            tnt.smokeTimer -= seconds;
+            if (tnt.smokeTimer <= 0) {
+                tnt.smokeTimer = 0.16 + random.nextDouble() * 0.14;
+                spawnTntSmoke(tnt);
+            }
+
+            tnt.fuse -= seconds;
+            if (tnt.fuse <= 0) {
+                primedTnts.remove(i);
+                explodeTnt(tnt);
+                continue;
+            }
+
+            //像砂砾一样：下面没方块就掉，落到方块上就停住
+            tnt.velocityY += SAND_GRAVITY * deltaTime;
+            if (tnt.velocityY > SAND_MAX_SPEED) tnt.velocityY = SAND_MAX_SPEED;
+
+            double nextY = tnt.y + tnt.velocityY * deltaTime;
+            int cellX = (int) Math.floor(tnt.x);
+            int belowY = (int) Math.floor(nextY) + 1;
+            boolean solidBelow = belowY >= mapHeigh
+                    || isSolidAt(cellX, belowY, tnt.layer);
+
+            if (!solidBelow) {
+                if (nextY > mapHeigh) {
+                    primedTnts.remove(i);
+                    explodeTnt(tnt);
+                } else {
+                    tnt.y = nextY;
+                }
+            } else {
+                tnt.y = belowY - 1;
+                tnt.velocityY = 0;
+            }
+        }
+    }
+
+    private void spawnTntSmoke(PrimedTnt tnt) {
+        double px = tnt.x + 0.15 + random.nextDouble() * 0.7;
+        double py = tnt.y + 0.05 + random.nextDouble() * 0.35;
+
+        Particle p = new Particle(px, py,
+                (random.nextDouble() - 0.5) * 0.012,
+                -0.006 - random.nextDouble() * 0.012,
+                16 + random.nextInt(10),
+                new java.awt.Color(48, 48, 48),
+                4 + random.nextInt(2));
+
+        p.gravity = false;
+        p.snowflake = true;
+        particles.add(p);
     }
 
     //下坠的沙子、砂砾落地就变回方块
@@ -7585,6 +9271,31 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             //贴图占 [y, y+1)，所以看 y+1 那格有没有东西
             int belowY = (int) Math.floor(nextY) + 1;
+
+            //龙蛋：落在完整方块上就变回方块；落在火把/半砖等不完整方块上直接变成掉落物
+            if (s.type == GameMap.DRAGON_EGG) {
+                int belowBlock = belowY >= 0 && belowY < mapHeigh
+                        ? gameMap.getBlock(cellX, belowY, s.layer) : GameMap.AIR;
+                boolean blocked = belowBlock != GameMap.AIR
+                        && belowBlock != GameMap.WATER && belowBlock != GameMap.LAVA;
+
+                if (!blocked) {
+                    s.y = nextY;
+                    continue;
+                }
+
+                int landY = belowY - 1;
+                if (isFullBlockForDragonEgg(cellX, belowY, s.layer)
+                        && isValidGrid(cellX, landY)
+                        && gameMap.getBlock(cellX, landY, s.layer) == GameMap.AIR) {
+                    gameMap.setBlock(cellX, landY, s.layer, GameMap.DRAGON_EGG);
+                } else {
+                    spawnDroppedItem(GameMap.DRAGON_EGG, 1, cellX, landY);
+                }
+                fallingSands.remove(i);
+                continue;
+            }
+
             boolean solidBelow = belowY >= mapHeigh || isSolidAt(cellX, belowY, s.layer);
 
             if (!solidBelow) {
@@ -7921,6 +9632,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         //圆石烧成石头
         if (type == GameMap.COBBLESTONE) return GameMap.STONE;
+        //沙子烧成玻璃
+        if (type == GameMap.SAND) return GameMap.GLASS;
 
         //生肉烧成熟肉
         if (type == GameMap.BEEF) return GameMap.COOKED_BEEF;
@@ -8428,10 +10141,126 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return isSolid(gridX, gridY + 1);
     }
 
-    private void playerMove(double deltaTime) {
+    //床是半格高；楼梯第一级半格高，第二级是整格高
+    private double blockTopAtPoint(int cellX, int cellY, int layer, double pointX) {
+        if (!isValidGrid(cellX, cellY)) return Double.NaN;
+        if (!isSolidAt(cellX, cellY, layer)) return Double.NaN;
 
-        int bodyGridY = (int) (playerY - 0.5);
-        int headGridY = (int) (playerY - 1.5);
+        int block = gameMap.getBlock(cellX, cellY, layer);
+
+        //围栏/石墙本身有两格高的判定；上方放了任何方块（完整或不完整）就不再额外占第二格
+        if (GameMap.isFenceOrWallBlock(block) && fenceUpperCellIsEmpty(cellX, cellY, layer)) {
+            return cellY - 1.0;
+        }
+
+        if (block == GameMap.RED_BED || block == GameMap.RED_BED_HEAD) {
+            return cellY + 0.5;
+        }
+
+        if (GameMap.isSlabBlock(block)) {
+            return gameMap.getSlabState(cellX, cellY, layer) == GameMap.SLAB_BOTTOM
+                    ? cellY + 0.5 : cellY;
+        }
+
+        if (GameMap.isStairsBlock(block)) {
+            boolean flipped = gameMap.isStairsFlipped(cellX, cellY, layer);
+            boolean fullSide = flipped ? pointX < cellX + 0.5 : pointX >= cellX + 0.5;
+            if (fullSide) return cellY;
+            return gameMap.isStairsInverted(cellX, cellY, layer) ? cellY : cellY + 0.5;
+        }
+
+        return cellY;
+    }
+
+    private boolean fenceUpperCellIsEmpty(int cellX, int cellY, int layer) {
+        if (cellY <= 0) return false;
+        int above = gameMap.getBlock(cellX, cellY - 1, layer);
+        return above == GameMap.AIR || above == GameMap.WATER || above == GameMap.LAVA;
+    }
+
+    //同一格里的方块从哪一行开始算实心：上半砖占上半格，倒置楼梯也有悬空半步
+    private double blockBottomAtPoint(int cellX, int cellY, int layer, double pointX) {
+        if (!isValidGrid(cellX, cellY)) return Double.NaN;
+        if (!isSolidAt(cellX, cellY, layer)) return Double.NaN;
+
+        int block = gameMap.getBlock(cellX, cellY, layer);
+
+        if (GameMap.isSlabBlock(block)) {
+            return gameMap.getSlabState(cellX, cellY, layer) == GameMap.SLAB_TOP
+                    ? cellY + 0.5 : cellY + 1;
+        }
+
+        if (GameMap.isStairsBlock(block)) {
+            boolean flipped = gameMap.isStairsFlipped(cellX, cellY, layer);
+            boolean fullSide = flipped ? pointX < cellX + 0.5 : pointX >= cellX + 0.5;
+            if (fullSide) return cellY + 1;
+            return gameMap.isStairsInverted(cellX, cellY, layer) ? cellY + 0.5 : cellY + 1;
+        }
+
+        return cellY + 1;
+    }
+
+    //按脚掌宽度取样，取能踩到的最高那层；玩家和生物共用
+    private double supportTopForSpan(double leftX, double rightX, double feetY, int layer) {
+        double best = Double.NaN;
+        double width = Math.max(0.2, rightX - leftX);
+        int samples = Math.max(3, (int) Math.ceil(width / 0.2) + 1);
+        int cellY = (int) Math.floor(feetY);
+
+        for (int i = 0; i < samples; i++) {
+            double pointX = leftX + width * i / (samples - 1);
+            int cellX = (int) Math.floor(pointX);
+            double top = blockTopAtPoint(cellX, cellY, layer, pointX);
+
+            //围栏/石墙的第二格伸进了脚下这一格：脚踩在伸出来的那一格时也要有支撑
+            if (Double.isNaN(top)
+                    && GameMap.isFenceOrWallBlock(gameMap.getBlock(cellX, cellY + 1, layer))) {
+                top = blockTopAtPoint(cellX, cellY + 1, layer, pointX);
+            }
+
+            if (Double.isNaN(top) || feetY < top - 0.0001) continue;
+            best = Double.isNaN(best) ? top : Math.min(best, top);
+        }
+
+        return best;
+    }
+
+    //一根柱子上的方块是否和身子的竖直范围相交
+    private boolean collidesAtColumn(int cellX, double pointX, double feetY,
+                                     double height, int layer) {
+        double bodyTop = feetY - height;
+        int from = (int) Math.floor(bodyTop);
+        int to = (int) Math.floor(feetY - 0.0001);
+
+        for (int y = from; y <= to; y++) {
+            double top = blockTopAtPoint(cellX, y, layer, pointX);
+            if (Double.isNaN(top)) continue;
+            double bottom = blockBottomAtPoint(cellX, y, layer, pointX);
+            if (Double.isNaN(bottom)) continue;
+            if (top < feetY - 0.0001 && bottom > bodyTop + 0.0001) return true;
+        }
+
+        return false;
+    }
+
+    //迈步能踩上去的台阶上沿；差超过半格就是墙，不吸上去
+    private double stepTopAtColumn(int cellX, double pointX, double feetY) {
+        int bodyY = (int) Math.floor(feetY - 0.5);
+        double top = blockTopAtPoint(cellX, bodyY, 0, pointX);
+        if (Double.isNaN(top)) return Double.NaN;
+
+        double diff = feetY - top;
+        if (diff < -0.0001 || diff > 0.5001) return Double.NaN;
+        return top;
+    }
+
+    private boolean canStepUpAt(int cellX, double pointX, double feetY, double height) {
+        double top = stepTopAtColumn(cellX, pointX, feetY);
+        if (Double.isNaN(top)) return false;
+        return !collidesAtColumn(cellX, pointX, top, height, 0);
+    }
+
+    private void playerMove(double deltaTime) {
 
         //举盾、挖、打的时候朝鼠标；平时走路就朝走的方向
         if (shielding) {
@@ -8476,9 +10305,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (left) {
             double nextX = playerX - moveSpeed * deltaTime;
             int edgeX = (int) Math.floor(nextX);
+            double edgePoint = nextX;
 
-            if (isSolid(edgeX, bodyGridY) || isSolid(edgeX, headGridY)) {
-                playerX = edgeX + 1;
+            if (collidesAtColumn(edgeX, edgePoint, playerY, 1.9, 0)) {
+                double stepTop = (!isJumping && velocityY >= 0)
+                        ? stepTopAtColumn(edgeX, edgePoint, playerY) : Double.NaN;
+                if (!Double.isNaN(stepTop)
+                        && !collidesAtColumn(edgeX, edgePoint, stepTop, 1.9, 0)) {
+                    playerY = stepTop;
+                    playerX = nextX;
+                } else {
+                    playerX = edgeX + 1;
+                }
             } else if (sneaking && gameMap.getBlock(edgeX, groundY, 0) == GameMap.AIR) {
                 //潜行时前面悬空就不挪，站在边缘不会掉下去
             } else {
@@ -8488,9 +10326,18 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (right) {
             double nextX = playerX + moveSpeed * deltaTime;
             int edgeX = (int) Math.floor(nextX + 0.49);
+            double edgePoint = nextX + 0.49;
 
-            if (isSolid(edgeX, bodyGridY) || isSolid(edgeX, headGridY)) {
-                playerX = edgeX - 0.5;
+            if (collidesAtColumn(edgeX, edgePoint, playerY, 1.9, 0)) {
+                double stepTop = (!isJumping && velocityY >= 0)
+                        ? stepTopAtColumn(edgeX, edgePoint, playerY) : Double.NaN;
+                if (!Double.isNaN(stepTop)
+                        && !collidesAtColumn(edgeX, edgePoint, stepTop, 1.9, 0)) {
+                    playerY = stepTop;
+                    playerX = nextX;
+                } else {
+                    playerX = edgeX - 0.5;
+                }
             } else if (sneaking && gameMap.getBlock(edgeX, groundY, 0) == GameMap.AIR) {
                 //同上
             } else {
@@ -8498,12 +10345,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             }
         }
 
-        //冲刺每米 0.1，游泳每米 0.01
+        //原版冲刺每米 0.1，但这里冲刺速度比原版快；按当前速度折算成每秒等效消耗
+        //（7.5 格/秒 * 0.075 = 0.5625，原版约 5.61 格/秒 * 0.1），游泳仍每米 0.01
         if ((left || right) && !inLava) {
             double moved = Math.abs(playerX - moveStartX);
             if (moved > 0) {
                 if (inWater) addExhaustion(0.01 * moved);
-                else if (sprinting) addExhaustion(0.1 * moved);
+                else if (sprinting) addExhaustion(0.075 * moved);
             }
         }
 
@@ -8514,10 +10362,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             boolean blocked;
             if (playerKnockX > 0) {
                 int edgeX = (int) Math.floor(nextX + 0.49);
-                blocked = isSolid(edgeX, bodyGridY) || isSolid(edgeX, headGridY);
+                blocked = collidesAtColumn(edgeX, nextX + 0.49, playerY, 1.9, 0);
             } else {
                 int edgeX = (int) Math.floor(nextX);
-                blocked = isSolid(edgeX, bodyGridY) || isSolid(edgeX, headGridY);
+                blocked = collidesAtColumn(edgeX, nextX, playerY, 1.9, 0);
             }
 
             if (blocked) {
@@ -8579,7 +10427,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                         ? (int) Math.floor(nextX + 0.49)
                         : (int) Math.floor(nextX);
 
-                if (!isSolid(edgeX, bodyGridY) && !isSolid(edgeX, headGridY)) {
+                double edgePoint = toRight ? nextX + 0.49 : nextX;
+                if (!collidesAtColumn(edgeX, edgePoint, playerY, 1.9, 0)) {
                     playerX = nextX;
                 }
             }
@@ -8590,9 +10439,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             int nextHeadGridY = (int) Math.floor(nextY - 1.9);
             int nextLeftGridX = (int) Math.floor(playerX);
             int nextRightGridX = (int) Math.floor(playerX + 0.49);
+            double leftCeiling = blockBottomAtPoint(nextLeftGridX, nextHeadGridY,
+                    0, playerX);
+            double rightCeiling = blockBottomAtPoint(nextRightGridX, nextHeadGridY,
+                    0, playerX + 0.49);
+            double ceiling = Double.NaN;
 
-            if (isSolid(nextLeftGridX, nextHeadGridY) || isSolid(nextRightGridX, nextHeadGridY)) {
-                playerY = nextHeadGridY + 1 + 1.9;
+            if (!Double.isNaN(leftCeiling)) ceiling = leftCeiling;
+            if (!Double.isNaN(rightCeiling)) {
+                ceiling = Double.isNaN(ceiling) ? rightCeiling
+                        : Math.max(ceiling, rightCeiling);
+            }
+
+            if (!Double.isNaN(ceiling)) {
+                playerY = ceiling + 1.9;
                 velocityY = 0;
             } else {
                 playerY = nextY;
@@ -8601,16 +10461,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             playerY = nextY;
         }
 
-        //脚下任意一只踩实就算落地
+        //脚下任意一只踩实就算落地；往上跳时别把脚吸到半格方块上
         int footGridY = (int) playerY;
 
-        int leftFootX = (int) playerX;
-        int rightFootX = (int) (playerX + 0.49);
+        double supportTop = supportTopForSpan(playerX, playerX + 0.49, playerY, 0);
 
-        boolean leftOnGround = isSolid(leftFootX, footGridY);
-        boolean rightOnGround = isSolid(rightFootX, footGridY);
-
-        if (leftOnGround || rightOnGround) {
+        if (!Double.isNaN(supportTop) && velocityY >= 0) {
             //踩着流体底部又按着跳键：别把人钉在底部，往上顶一下让他浮起来
             if (swimming && upHeld) {
                 playerY = footGridY - 0.05;
@@ -8618,7 +10474,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 isJumping = true;
                 fallPeakY = playerY;
             } else {
-                playerY = footGridY;
+                playerY = supportTop;
                 velocityY = 0;
 
                 //泡在流体里的时候不计摔落高度，落水落岩浆都不受伤
@@ -8639,6 +10495,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (playerY < fallPeakY) fallPeakY = playerY;
         }
 
+        //末地龙战期间视口拉远 1.5 倍
+        updateDragonViewport();
+
         //摄像机追着玩家跑，乘0.1留一点延迟，制造阻尼感
         double screenGridWidth = getWidth() / (double) blockSize;
         double screenGridHeight = getHeight() / (double) blockSize;
@@ -8648,7 +10507,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             cameraSnapped = true;
 
             double snapX = playerX - screenGridWidth / 2.0;
-            double snapY = playerY - screenGridHeight / 2.0;
+            double snapY = dragonViewActive
+                    ? playerY + DRAGON_CAMERA_BOTTOM - screenGridHeight
+                    : playerY - screenGridHeight / 2.0;
 
             double maxX = mapWidth - screenGridWidth;
             double maxY = mapHeigh - screenGridHeight;
@@ -8663,7 +10524,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         double targetCameraX = playerX - screenGridWidth / 2.0;
-        double targetCameraY = playerY - screenGridHeight / 2.0;
+        double targetCameraY = dragonViewActive
+                ? playerY + DRAGON_CAMERA_BOTTOM - screenGridHeight
+                : playerY - screenGridHeight / 2.0;
 
         double maxCameraX = mapWidth - screenGridWidth;
         double maxCameraY = mapHeigh - screenGridHeight;
@@ -8778,8 +10641,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         return gameMap.getBlock(gx, headY, 0) == type;
     }
 
-    //苦力怕爆炸的粒子：往外炸开，带点上下飘
+    //爆炸粒子：往外炸开，带点上下飘
     private void spawnExplosion(Mob m) {
+        spawnExplosionAt(m.x, m.y - 0.5);
+    }
+
+    private void spawnExplosionAt(double centerX, double centerY) {
         java.awt.Color[] palette = {
                 java.awt.Color.WHITE,
                 new java.awt.Color(255, 240, 180),
@@ -8794,7 +10661,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             double vx = Math.cos(ang) * spd;
             double vy = Math.sin(ang) * spd - 0.02;
 
-            Particle p = new Particle(m.x, m.y - 0.5, vx, vy,
+            Particle p = new Particle(centerX, centerY, vx, vy,
                     18 + (int) (Math.random() * 14),
                     palette[(int) (Math.random() * palette.length)],
                     4 + (int) (Math.random() * 4));
@@ -8872,20 +10739,100 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         fireballs.add(ball);
     }
 
-    //苦力怕爆炸：当前层半径 3，前后相邻层半径是它的一半
+    private void damagePlayerByExplosion(double cx, double cy, double radius) {
+        double dx = playerX - cx;
+        double dy = (playerY - 0.9) - cy;
+        double d = Math.sqrt(dx * dx + dy * dy);
+
+        if (d < radius) {
+            int dmg = d < 1.0 ? 24 : (d < 2.0 ? 14 : 7);
+            hurtFrom(dmg, cx);
+        }
+    }
+
+    private void spawnExplosionFires(double cx, double cy, double radius, int layer,
+                                     int count) {
+        java.util.List<int[]> spots = new java.util.ArrayList<>();
+        int ix = (int) Math.floor(cx);
+        int iy = (int) Math.floor(cy);
+        int reach = (int) Math.ceil(radius);
+
+        for (int x = ix - reach; x <= ix + reach; x++) {
+            for (int y = iy - reach; y <= iy + reach; y++) {
+                if (!isValidGrid(x, y) || y + 1 >= mapHeigh) continue;
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > radius * radius) continue;
+                if (gameMap.getBlock(x, y, layer) != GameMap.AIR) continue;
+                if (!isSolidAt(x, y + 1, layer)) continue;
+                spots.add(new int[]{x, y});
+            }
+        }
+
+        for (int i = 0; i < count && !spots.isEmpty(); i++) {
+            int[] spot = spots.remove(random.nextInt(spots.size()));
+            gameMap.setBlock(spot[0], spot[1], layer,
+                    GameMap.fireForSupport(gameMap.getBlock(spot[0], spot[1] + 1, layer)));
+        }
+    }
+
+    private void explodeTnt(PrimedTnt tnt) {
+        double cx = tnt.x + 0.5;
+        double cy = tnt.y + 0.5;
+
+        spawnExplosionAt(cx, cy);
+        damagePlayerByExplosion(cx, cy, 3.0);
+        damageMobsAround(cx, cy, 3.0, 24);
+
+        //在水里炸只伤人不炸方块
+        boolean inWater = gameMap.getBlock((int) Math.floor(cx),
+                (int) Math.floor(cy), tnt.layer) == GameMap.WATER
+                || gameMap.getBlock((int) Math.floor(tnt.x + 0.5),
+                (int) Math.floor(tnt.y), tnt.layer) == GameMap.WATER;
+        if (!inWater) {
+            explodeBlocksAround(cx, cy, tnt.layer, 3.0, 4.0);
+        }
+    }
+
+    private void explodeBed(int x, int y, int layer, int blockType) {
+        int[] partner = bedPartner(x, y, layer, blockType);
+        if (partner != null) {
+            gameMap.setBlock(partner[0], partner[1], layer, GameMap.AIR);
+            gameMap.clearBedCell(partner[0], partner[1], layer);
+        }
+        gameMap.setBlock(x, y, layer, GameMap.AIR);
+        gameMap.clearBedCell(x, y, layer);
+
+        double cx = x + 0.5;
+        double cy = y + 0.5;
+        spawnExplosionAt(cx, cy);
+        damagePlayerByExplosion(cx, cy, 3.0);
+        damageMobsAround(cx, cy, 3.0, 24);
+        explodeBlocksAround(cx, cy, layer, 3.0, 4.0);
+        spawnExplosionFires(cx, cy, 3.0, layer, 6);
+    }
+
+    //爆炸：当前层半径 3，前后相邻层半径是它的一半
     private void explodeCreeperBlocks(Mob m) {
-        double radius = 3.0;
-        double cy = m.y - 0.5;
+        //在水里炸只伤人不炸方块
+        int bodyY = (int) Math.floor(m.y - 0.5);
+        int footY = (int) Math.floor(m.y - 0.3);
+        if (gameMap.getBlock((int) Math.floor(m.x), bodyY, currentLayer) == GameMap.WATER
+                || gameMap.getBlock((int) Math.floor(m.x), footY, currentLayer) == GameMap.WATER) {
+            return;
+        }
+        explodeBlocksAround(m.x, m.y - 0.5, currentLayer, 3.0, 4.0);
+    }
 
-        explodeBlocks(m.x, cy, radius, 4.0, currentLayer);
+    private void explodeBlocksAround(double cx, double cy, int layer,
+                                     double radius, double maxHardness) {
+        explodeBlocks(cx, cy, radius, maxHardness, layer);
 
-        int rank = GameMap.layerRank(currentLayer);
+        int rank = GameMap.layerRank(layer);
         for (int dr = -1; dr <= 1; dr += 2) {
             int r = rank + dr;
             if (r < 0 || r >= GameMap.LAYER_ORDER_NEAR_TO_FAR.length) continue;
 
-            int layer = GameMap.LAYER_ORDER_NEAR_TO_FAR[r];
-            explodeBlocks(m.x, cy, radius / 2.0, 4.0, layer);
+            int other = GameMap.LAYER_ORDER_NEAR_TO_FAR[r];
+            explodeBlocks(cx, cy, radius / 2.0, maxHardness, other);
         }
     }
 
@@ -8907,10 +10854,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 int block = gameMap.getBlock(x, y, layer);
                 if (block == GameMap.AIR || block == GameMap.WATER) continue;
 
+                //爆炸不炸毁 TNT，只会把它引燃；连锁引信随机 0.5~1.5 秒
+                if (block == GameMap.TNT) {
+                    primeTntBlock(x, y, layer, 0.5 + random.nextDouble());
+                    continue;
+                }
+
                 double h = hardnessOf(block);
                 if (h < 0 || h > maxHardness) continue;
 
                 //炸掉的方块按掉落表吐东西；这里不看手上有没有镐
+                if (block == GameMap.END_CRYSTAL) endCrystalCount = -1;
                 dropBlockLootFromExplosion(block, x, y, layer);
                 gameMap.setBlock(x, y, layer, GameMap.AIR);
             }
@@ -8919,6 +10873,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //爆炸破坏方块时的掉落：跟正常挖差不多，但不检查镐
     private void dropBlockLootFromExplosion(int blockType, int x, int y, int layer) {
+        if (isBedBlock(blockType)) removeBedPartner(x, y, layer, blockType);
         if (blockType == GameMap.FURNACE) dropFurnaceContents(x, y);
         if (blockType == GameMap.CHEST) dropChestContents(x, y, layer);
 
@@ -8960,13 +10915,33 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //爆炸对范围内的生物造成伤害，离中心越近越疼
     private void damageMobsAround(double cx, double cy, double radius, int maxDamage) {
+        damageMobsAround(cx, cy, radius, maxDamage, true);
+    }
+
+    private void damageMobsAround(double cx, double cy, double radius, int maxDamage,
+                                  boolean includeDragon) {
         for (int i = mobs.size() - 1; i >= 0; i--) {
             Mob other = mobs.get(i);
             if (other.health <= 0 || other.dying) continue;
+            if (other.type == Mob.ENDER_DRAGON && other.dragonPhase == Mob.DRAGON_DYING) continue;
+            if (!includeDragon && other.type == Mob.ENDER_DRAGON) continue;
 
-            double dx = other.x - cx;
-            double dy = (other.y - other.height() / 2) - cy;
-            double dist = Math.sqrt(dx * dx + dy * dy);
+            double dist;
+            if (other.type == Mob.ENDER_DRAGON) {
+                //龙身体很高、栖息时还抬高了，按判定框离爆炸点的最近距离算
+                dist = Double.MAX_VALUE;
+                for (double[] box : MobRenderer.dragonHitBoxes(other)) {
+                    double nearestX = Math.max(box[0], Math.min(cx, box[2]));
+                    double nearestY = Math.max(box[1], Math.min(cy, box[3]));
+                    double dx = nearestX - cx;
+                    double dy = nearestY - cy;
+                    dist = Math.min(dist, Math.sqrt(dx * dx + dy * dy));
+                }
+            } else {
+                double dx = other.x - cx;
+                double dy = (other.y - other.height() / 2) - cy;
+                dist = Math.sqrt(dx * dx + dy * dy);
+            }
 
             if (dist > radius) continue;
 
@@ -9004,6 +10979,45 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 spawnFireTrail(f);
             }
 
+            //末影龙的龙息火球：不直接伤人，命中后留下龙息云
+            if (f.dragon) {
+                boolean hit = Math.abs(f.x - playerX) < 0.7
+                        && Math.abs(f.y - (playerY - 0.9)) < 1.1;
+
+                if (!hit) {
+                    for (Mob mm : mobs) {
+                        if (mm == f.owner || mm.health <= 0 || mm.dying) continue;
+                        if (mm.type == Mob.ENDER_DRAGON && mm.dragonPhase == Mob.DRAGON_DYING) continue;
+                        if (Math.abs(f.x - mm.x) < mm.width() / 2 + 0.3
+                                && f.y > mm.y - mm.height() && f.y < mm.y) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+
+                int bx = (int) Math.floor(f.x);
+                int by = (int) Math.floor(f.y);
+                if (!hit && breakEndCrystalAt(bx, by)) {
+                    hit = true;
+                }
+                if (!hit && (isSolid(bx, by) || gameMap.getBlock(bx, by, 0) == GameMap.WATER)) {
+                    hit = true;
+                }
+
+                if (hit) {
+                    spawnDragonFireballCloud(bx, by);
+                    spawnFireBurst(f);
+                    fireballs.remove(i);
+                    continue;
+                }
+
+                if (f.life <= 0 || bx < 0 || bx >= mapWidth || by < 0 || by >= mapHeigh) {
+                    fireballs.remove(i);
+                }
+                continue;
+            }
+
             boolean hitPlayer = Math.abs(f.x - playerX) < 0.7
                     && Math.abs(f.y - (playerY - 0.9)) < 1.1;
 
@@ -9029,6 +11043,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                     //别打到放它的人自己
                     if (mm == f.owner) continue;
                     if (mm.health <= 0 || mm.dying) continue;
+                    if (mm.type == Mob.ENDER_DRAGON && mm.dragonPhase == Mob.DRAGON_DYING) continue;
 
                     if (Math.abs(f.x - mm.x) < mm.width() / 2 + 0.3
                             && f.y > mm.y - mm.height() && f.y < mm.y) {
@@ -9073,6 +11088,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             int bx = (int) Math.floor(f.x);
             int by = (int) Math.floor(f.y);
+
+            //普通火球撞水晶也引爆
+            if (breakEndCrystalAt(bx, by)) {
+                spawnFireBurst(f);
+                if (f.big) {
+                    explodeBlocks(f.x, f.y, 2, 0.6, 0);
+                    damageMobsAround(f.x, f.y, 2.0, 8);
+                }
+                fireballs.remove(i);
+                continue;
+            }
 
             //烈焰人的小火球碰到水就没了
             if (gameMap.getBlock(bx, by, 0) == GameMap.WATER) {
@@ -9413,15 +11439,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 for (Mob mm : mobs) {
                     if (mm.health <= 0 || mm.dying) continue;
+                    if (mm.type == Mob.ENDER_DRAGON && mm.dragonPhase == Mob.DRAGON_DYING) continue;
 
-                    if (Math.abs(a.x - mm.x) < mm.width() / 2 + 0.25
-                            && a.y > mm.y - mm.height() && a.y < mm.y) {
+                    if (arrowHitsMob(a, mm)) {
                         victim = mm;
                         break;
                     }
                 }
 
                 if (victim != null) {
+                    if (victim.type == Mob.ENDER_DRAGON && isDragonPerched(victim)) {
+                        deflectArrowFromDragon(a);
+                        continue;
+                    }
+
                     //末影人会闪开箭矢：直接传送走，不受伤，箭继续飞
                     if (victim.type == Mob.ENDERMAN && teleportEnderman(victim)) {
                         victim.angry = true;
@@ -9480,15 +11511,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 for (Mob mm : mobs) {
                     if (mm == a.owner) continue;
                     if (mm.health <= 0 || mm.dying) continue;
+                    if (mm.type == Mob.ENDER_DRAGON && mm.dragonPhase == Mob.DRAGON_DYING) continue;
 
-                    if (Math.abs(a.x - mm.x) < mm.width() / 2 + 0.25
-                            && a.y > mm.y - mm.height() && a.y < mm.y) {
+                    if (arrowHitsMob(a, mm)) {
                         victim = mm;
                         break;
                     }
                 }
 
                 if (victim != null) {
+                    if (victim.type == Mob.ENDER_DRAGON && isDragonPerched(victim)) {
+                        deflectArrowFromDragon(a);
+                        continue;
+                    }
+
                     if (victim.type == Mob.ENDERMAN && teleportEnderman(victim)) {
                         victim.angry = true;
                         victim.tpTimer = 0;
@@ -9515,6 +11551,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             int bx = (int) Math.floor(a.x);
             int by = (int) Math.floor(a.y);
+
+            if (breakEndCrystalAt(bx, by)) {
+                arrows.remove(i);
+                continue;
+            }
 
             if (isSolid(bx, by)) {
                 //钉在方块上，靠近可以捡回来；先记下消失倒计时
@@ -9559,9 +11600,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             int bx = (int) Math.floor(p.x);
             int by = (int) Math.floor(p.y);
+            boolean hitCrystal = breakEndCrystalAt(bx, by);
             boolean hitBlock = isSolid(bx, by);
 
-            if (hitMob != null || hitPlayer || hitBlock) {
+            if (hitMob != null || hitPlayer || hitBlock || hitCrystal) {
                 if (!dead) teleportPlayerByPearl(p);
                 enderPearls.remove(i);
                 continue;
@@ -9666,7 +11708,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //火球飞过的尾迹：橙黄小点，往后飘
     private void spawnFireTrail(Fireball f) {
-        java.awt.Color[] palette = {
+        java.awt.Color[] palette = f.dragon ? new java.awt.Color[]{
+                new java.awt.Color(190, 90, 245),
+                new java.awt.Color(140, 55, 210),
+                new java.awt.Color(240, 190, 255)
+        } : new java.awt.Color[]{
                 new java.awt.Color(255, 170, 60),
                 new java.awt.Color(255, 120, 30),
                 new java.awt.Color(255, 220, 140)
@@ -9687,7 +11733,12 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //火球炸开：一圈火星
     private void spawnFireBurst(Fireball f) {
-        java.awt.Color[] palette = {
+        java.awt.Color[] palette = f.dragon ? new java.awt.Color[]{
+                new java.awt.Color(210, 120, 255),
+                new java.awt.Color(160, 70, 225),
+                new java.awt.Color(115, 45, 180),
+                new java.awt.Color(250, 220, 255)
+        } : new java.awt.Color[]{
                 new java.awt.Color(255, 200, 80),
                 new java.awt.Color(255, 140, 40),
                 new java.awt.Color(255, 90, 20),
@@ -10003,6 +12054,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //这只怪够不够得着，跟放方块、挖方块是同一个距离
     private boolean isMobWithinReach(Mob m) {
+        if (m.type == Mob.ENDER_DRAGON) {
+            double pCenterX = playerX + 0.25;
+            double pCenterY = playerY - 0.95;
+
+            for (double[] box : MobRenderer.dragonHitBoxes(m)) {
+                double closestX = Math.max(box[0], Math.min(pCenterX, box[2]));
+                double closestY = Math.max(box[1], Math.min(pCenterY, box[3]));
+                double dx = closestX - pCenterX;
+                double dy = closestY - pCenterY;
+                if (dx * dx + dy * dy <= REACH_DISTANCE * REACH_DISTANCE) return true;
+            }
+            return false;
+        }
+
         return isWithinReach((int) Math.floor(m.x), (int) Math.floor(m.y - m.height() / 2));
     }
 
@@ -10098,13 +12163,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //现在是晚上吗（蜘蛛夜里会变敌对）
     public boolean isNight() {
-        if (gameMap != null && gameMap.isNether()) return false;
+        if (gameMap != null && (gameMap.isNether() || gameMap.isEnd())) return false;
         return nightFactor() > 0.5;
     }
 
     //===== 天气 =====
     private boolean isRaining() {
-        if (gameMap != null && gameMap.isNether()) return false;
+        if (gameMap != null && (gameMap.isNether() || gameMap.isEnd())) return false;
         return weather == WEATHER_RAIN || weather == WEATHER_THUNDER;
     }
 
@@ -10133,8 +12198,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
     //新世界或旧存档第一次进来时把两个天气开关接上
     private void initWeatherState() {
-        //下界没有天气，固定晴天
-        if (gameMap != null && gameMap.isNether()) {
+        //下界和末地没有天气，固定晴天
+        if (gameMap != null && (gameMap.isNether() || gameMap.isEnd())) {
             rainActive = false;
             thunderActive = false;
             weather = WEATHER_CLEAR;
@@ -10385,6 +12450,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //4 层都下：3 层远景先画，0 层最近最后画，越远越淡
+    private void drawSnowflakeParticle(Graphics g, int cx, int cy, int size) {
+        int r = Math.max(2, size / 2);
+
+        //六条主枝：竖着一条，再加两条斜枝
+        g.fillRect(cx, cy - r, 1, r * 2 + 1);
+        for (int i = -r; i <= r; i++) {
+            g.fillRect(cx + i, cy + i, 1, 1);
+            g.fillRect(cx + i, cy - i, 1, 1);
+        }
+
+        //两端再岔一点小枝，看起来像雪花，不是四棱星
+        if (r >= 2) {
+            g.fillRect(cx - 1, cy - r + 1, 3, 1);
+            g.fillRect(cx - 1, cy + r - 1, 3, 1);
+        }
+    }
+
     private void drawRain(Graphics g) {
         if (weatherIntensity <= 0) return;
 
@@ -10646,8 +12728,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //箱子开关盖子的动画
         updateChestAnimations(deltaTime);
 
-        if (gameMap.isNether()) {
-            //下界没有昼夜和天气，只有岩浆、萤石这些光源
+        if (gameMap.isNether() || gameMap.isEnd()) {
+            //下界/末地没有昼夜和天气，只有岩浆、萤石和手里这些光源
             gameMap.setSkyLight(0);
         } else {
             //昼夜推进：一整天 DAY_LENGTH 秒
@@ -10674,6 +12756,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             updateNetherPortal(deltaTime);
             updateHunger(deltaTime);
             updateStatusEffects(deltaTime);
+            updateActionMessage(deltaTime);
 
             //岩浆烫伤和着火
             updateLavaDamage(deltaTime);
@@ -10729,6 +12812,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //粒子飞一会儿就没了
         updateParticles(deltaTime);
         updateAmbientBlockParticles(deltaTime);
+        updateDragonDeathRays(deltaTime * 0.016);
 
         if (!dead) {
             //嘴里嚼东西的动画
@@ -10738,11 +12822,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         //火球往前飞，撞到人或方块就炸
         updateFireballs(deltaTime);
 
+        //末影龙留下的龙息云
+        updateDragonBreathClouds(deltaTime);
+
         //箭往前飞，撞到东西就停下
         updateArrows(deltaTime);
 
         //末影珍珠按抛物线飞，碰到东西就传送玩家
         updateEnderPearls(deltaTime);
+
+        //点燃的 TNT 下落、引信走动
+        updatePrimedTnts(deltaTime);
 
         //沙子往下掉，落到底就变回方块
         updateFallingSand(deltaTime);
@@ -10760,6 +12850,43 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (playerHurtTint > 0) playerHurtTint--;
         if (foodFlash > 0) foodFlash--;
         if (airBurstTimer > 0 && --airBurstTimer == 0) airBurstIndex = -1;
+    }
+
+    private boolean hasEndEnderDragon() {
+        if (gameMap == null || !gameMap.isEnd()) return false;
+        for (Mob m : mobs) {
+            if (m.type == Mob.ENDER_DRAGON && m.health > 0) return true;
+        }
+        return false;
+    }
+
+    //按是否处于末地龙战切换有效格子大小
+    private void updateDragonViewport() {
+        boolean want = hasEndEnderDragon();
+        int base = ZOOM_BLOCK_SIZES[zoomIndex];
+        int target = want ? Math.max(1, (int) Math.round(base / DRAGON_VIEW_ZOOM)) : base;
+
+        if (blockSize == target && dragonViewActive == want) return;
+
+        dragonViewActive = want;
+        blockSize = target;
+        Textures.scaleBlockImages(blockSize);
+        playerWidth = (int) (0.5 * blockSize);
+        playerHeight = (int) (1.9 * blockSize);
+        cameraSnapped = false;
+    }
+
+    //M 键切换视口：默认 30 像素一格，再放大到 20、15 像素一格
+    private void cycleZoom() {
+        zoomIndex = (zoomIndex + 1) % ZOOM_BLOCK_SIZES.length;
+        updateDragonViewport();
+
+        double factor = ZOOM_BLOCK_SIZES[0] / (double) blockSize;
+        if (factor > 1.0) {
+            showActionMessage(String.format(java.util.Locale.ROOT, "视口已放大 %.1f×", factor), 1.6);
+        } else {
+            showActionMessage("视口已恢复", 1.6);
+        }
     }
 
     @Override
@@ -10826,6 +12953,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             ItemStack main = hotbar[selectedSlot];
             hotbar[selectedSlot] = offhand;
             offhand = main;
+            return;
+        }
+
+        //M 放大视口，连续按在 1.0/1.5/2.0 倍之间循环
+        if (key == KeyEvent.VK_M && !mHeld) {
+            mHeld = true;
+            cycleZoom();
             return;
         }
 
@@ -10910,6 +13044,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
         if (key == KeyEvent.VK_F) {
             fHeld = false;
+        }
+        if (key == KeyEvent.VK_M) {
+            mHeld = false;
         }
     }
 
@@ -11005,9 +13142,14 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
                 if (target != null) {
                     //够不着、或者被方块挡住，就打不到
-                    if (isMobWithinReach(target) && hasLineOfSightTo(worldX, worldY)) {
+                    //龙是长条形的，按玩家点中的那一格判够不够得着
+                    boolean reach = target.type == Mob.ENDER_DRAGON
+                            ? isWithinReach((int) Math.floor(worldX), (int) Math.floor(worldY))
+                            : isMobWithinReach(target);
+
+                    if (reach && hasLineOfSightTo(worldX, worldY)) {
                         //打动物时挥动交给 hitMob，冷却没过就不会挥，避免空挥
-                        hitMob(target);
+                        hitMob(target, worldX, worldY);
                     }
                 } else {
                     //挖方块不受攻击冷却限制，按下就挥
@@ -11021,6 +13163,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             //右键工作台/熔炉直接打开界面，空手也能开，不受手里拿什么影响
             int targetX = getGridX(mouseX);
             int targetY = getGridY(mouseY);
+
+            //床要单独处理：远距离右键也要提示，而不是被普通方块交互挡掉
+            if (isValidGrid(targetX, targetY)) {
+                int bedBlock = gameMap.getBlock(targetX, targetY, currentLayer);
+                if (isBedBlock(bedBlock)) {
+                    tryUseBed(targetX, targetY, currentLayer);
+                    return;
+                }
+            }
 
             if (isValidGrid(targetX, targetY) && isWithinReach(targetX, targetY)) {
                 int targetBlock = gameMap.getBlock(targetX, targetY, currentLayer);
@@ -11067,6 +13218,35 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (active == null) {
                 isRightMouseDown = true;
                 return;
+            }
+
+            //一键预览末影龙死亡动画
+            if (active.type == GameMap.DRAGON_DEATH_PREVIEW) {
+                startDragonDeathPreview();
+                swinging = true;
+                swingTime = 0;
+                return;
+            }
+
+            //玻璃瓶右键龙息格：收掉这一格，得到龙息
+            if (active.type == GameMap.GLASS_BOTTLE) {
+                int breathX = getGridX(mouseX);
+                int breathY = getGridY(mouseY);
+                if (isValidGrid(breathX, breathY) && isWithinReach(breathX, breathY)
+                        && collectDragonBreathAtCell(breathX, breathY)) {
+                    active.count--;
+                    if (active.count <= 0) setHandItem(hand, null);
+
+                    int left = addItemToInventory(GameMap.DRAGON_BREATH, 1);
+                    if (left > 0) {
+                        spawnDroppedItem(GameMap.DRAGON_BREATH, left,
+                                (int) Math.floor(playerX), (int) Math.floor(playerY - 1));
+                    }
+
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
             }
 
             //打火石右键苦力怕：直接把它点成引信状态，不是只给身上挂火

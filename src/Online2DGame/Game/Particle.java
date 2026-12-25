@@ -24,6 +24,9 @@ public class Particle {
     //画成四棱星还是小方块
     public boolean star;
 
+    //雪花状的小粒子（TNT 黑烟用，别画成四棱星）
+    public boolean snowflake;
+
     //会不会往下落，飘着的就不落
     public boolean gravity = true;
 

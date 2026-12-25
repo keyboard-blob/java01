@@ -62,7 +62,9 @@ public class GameSave implements java.io.Serializable {
     public java.util.List<Arrow> arrows;
     public java.util.List<EnderPearl> enderPearls;
     public java.util.List<FallingSand> fallingSands;
+    public java.util.List<PrimedTnt> primedTnts;
     public java.util.List<Fireball> fireballs;
+    public java.util.List<DragonBreathCloud> dragonBreathClouds;
     public java.util.Map<Long, FurnaceState> furnaces;
     public java.util.Map<Long, ChestState> chests;
     public java.util.Map<Long, Integer> spawnerDelays;

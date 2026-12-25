@@ -66,7 +66,8 @@ public final class HudRenderer {
                 g.drawImage(empty, x, startY, ICON_SIZE, ICON_SIZE, null);
             }
 
-            int remaining = count - i * 2;
+            //原版饥饿条靠右对齐：从左边开始空，剩下的一直贴在右边
+            int remaining = count - (icons - 1 - i) * 2;
 
             if (remaining >= 2) {
                 if (full != null) g.drawImage(full, x, startY, ICON_SIZE, ICON_SIZE, null);
@@ -157,6 +158,7 @@ public final class HudRenderer {
     //氧气：一整排气泡，破掉的那颗闪一下碎裂图
     public static void drawAirRow(Graphics g, int startX, int startY, int air, int burstIndex) {
         int bubbles = (air + 1) / 2;
+        int firstFull = 10 - bubbles;
 
         for (int i = 0; i < 10; i++) {
             int x = startX + i * (ICON_SIZE + ICON_GAP);
@@ -167,7 +169,8 @@ public final class HudRenderer {
                 continue;
             }
 
-            if (i < bubbles && Textures.airIcon != null) {
+            //氧气和饥饿一样从左边开始空，剩下的气泡靠右
+            if (i >= firstFull && Textures.airIcon != null) {
                 g.drawImage(Textures.airIcon, x, startY, ICON_SIZE, ICON_SIZE, null);
             }
         }
@@ -178,10 +181,12 @@ public final class HudRenderer {
         int icons = (maxCount + 1) / 2;
         double displaySaturation = saturation / 2.0;
 
-        for (int i = 0; i < icons; i++) {
-            double cover = displaySaturation - i;
+        for (int k = 0; k < icons; k++) {
+            double cover = displaySaturation - k;
             if (cover <= 0) return;
 
+            //食物条靠右对齐，饱和度描边也要从右边那几颗开始
+            int i = icons - 1 - k;
             int x = startX + i * (ICON_SIZE + ICON_GAP);
 
             if (cover >= 1.0 && Textures.foodRingThick != null) {

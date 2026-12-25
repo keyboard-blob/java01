@@ -128,6 +128,8 @@ public final class Textures {
     //状态效果图标
     public static BufferedImage HUNGER_EFFECT_ICON;
     public static BufferedImage FIRE_RESISTANCE_ICON;
+    public static BufferedImage RED_BED_HEAD_WEST;
+    public static BufferedImage RED_BED_FOOT_WEST;
     public static BufferedImage armorIcon;
     public static BufferedImage armorEmptyIcon;
 
@@ -169,7 +171,29 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.OAK_TRAPDOOR, OAK_TRAPDOOR_SHEET);
         ITEM_IMAGES.put(GameMap.BIRCH_TRAPDOOR, BIRCH_TRAPDOOR_SHEET);
         ITEM_IMAGES.put(GameMap.NETHER_BRICK_STAIRS, loadImage("res/items/nether_brick_stairs.png"));
+        ITEM_IMAGES.put(GameMap.OAK_STAIRS, loadImage("res/items/oak_stairs.png"));
+        ITEM_IMAGES.put(GameMap.BIRCH_STAIRS, loadImage("res/items/birch_stairs.png"));
+        ITEM_IMAGES.put(GameMap.COBBLESTONE_STAIRS, loadImage("res/items/cobblestone_stairs.png"));
+        ITEM_IMAGES.put(GameMap.DEEPSLATE_STAIRS, loadImage("res/items/deepslate_stairs.png"));
+        BufferedImage oakSlabIcon = loadImage("res/items/oak_slab.png");
+        BufferedImage birchSlabIcon = loadImage("res/items/birch_slab.png");
+        BufferedImage cobbleSlabIcon = loadImage("res/items/cobblestone_slab.png");
+        BufferedImage deepSlabIcon = loadImage("res/items/deepslate_slab.png");
+        BufferedImage netherSlabIcon = loadImage("res/items/nether_brick_slab.png");
+        ITEM_IMAGES.put(GameMap.OAK_SLAB, oakSlabIcon);
+        ITEM_IMAGES.put(GameMap.BIRCH_SLAB, birchSlabIcon);
+        ITEM_IMAGES.put(GameMap.COBBLESTONE_SLAB, cobbleSlabIcon);
+        ITEM_IMAGES.put(GameMap.DEEPSLATE_SLAB, deepSlabIcon);
+        ITEM_IMAGES.put(GameMap.NETHER_BRICK_SLAB, netherSlabIcon);
+        ITEM_IMAGES.put(GameMap.END_STONE, loadImage("res/blocks/end_stone.png"));
+        ITEM_IMAGES.put(GameMap.IRON_BARS, loadImage("res/items/iron_bars.png"));
+        ITEM_IMAGES.put(GameMap.END_CRYSTAL, loadImage("res/items/end_crystal.png"));
         ITEM_IMAGES.put(GameMap.NETHER_BRICK_FENCE, loadImage("res/items/nether_brick_fence.png"));
+        ITEM_IMAGES.put(GameMap.OAK_FENCE, loadImage("res/items/oak_fence.png"));
+        ITEM_IMAGES.put(GameMap.BIRCH_FENCE, loadImage("res/items/birch_fence.png"));
+        ITEM_IMAGES.put(GameMap.COBBLESTONE_WALL, loadImage("res/items/cobblestone_wall.png"));
+        ITEM_IMAGES.put(GameMap.GLASS, loadImage("res/items/glass.png"));
+        ITEM_IMAGES.put(GameMap.WHITE_CARPET, loadImage("res/items/white_carpet.png"));
         BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
         BLOCK_IMAGES.put(GameMap.GRAVEL, layerImages(loadImage("res/blocks/gravel.png")));
 
@@ -182,7 +206,31 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.SOUL_SOIL, layerImages(loadImage("res/blocks/soul_soil.png")));
         BLOCK_IMAGES.put(GameMap.NETHER_BRICKS, layerImages(loadImage("res/blocks/nether_bricks.png")));
         BLOCK_IMAGES.put(GameMap.NETHER_BRICK_STAIRS, layerImages(loadImage("res/blocks/nether_bricks.png")));
+        BLOCK_IMAGES.put(GameMap.OAK_STAIRS, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.BIRCH_STAIRS, layerImages(loadImage("res/blocks/birch_planks.png")));
+        BLOCK_IMAGES.put(GameMap.COBBLESTONE_STAIRS, layerImages(loadImage("res/blocks/cobblestone.png")));
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_STAIRS,
+                layerImages(loadImage("res/blocks/deepslate.png"), STONE_SHADES));
+        BufferedImage[] oakSlabImg = layerImages(loadImage("res/blocks/oak_planks.png"));
+        BufferedImage[] birchSlabImg = layerImages(loadImage("res/blocks/birch_planks.png"));
+        BufferedImage[] cobbleSlabImg = layerImages(loadImage("res/blocks/cobblestone.png"));
+        BufferedImage[] deepSlabImg = layerImages(loadImage("res/blocks/deepslate.png"), STONE_SHADES);
+        BufferedImage[] netherSlabImg = layerImages(loadImage("res/blocks/nether_bricks.png"));
+        BLOCK_IMAGES.put(GameMap.OAK_SLAB, oakSlabImg);
+        BLOCK_IMAGES.put(GameMap.BIRCH_SLAB, birchSlabImg);
+        BLOCK_IMAGES.put(GameMap.COBBLESTONE_SLAB, cobbleSlabImg);
+        BLOCK_IMAGES.put(GameMap.DEEPSLATE_SLAB, deepSlabImg);
+        BLOCK_IMAGES.put(GameMap.NETHER_BRICK_SLAB, netherSlabImg);
+        BLOCK_IMAGES.put(GameMap.END_STONE, layerImages(loadImage("res/blocks/end_stone.png")));
+        BLOCK_IMAGES.put(GameMap.IRON_BARS, layerImages(loadImage("res/blocks/iron_bars.png")));
+        BLOCK_IMAGES.put(GameMap.END_CRYSTAL, layerImages(loadImage("res/items/end_crystal.png")));
+        BLOCK_IMAGES.put(GameMap.DRAGON_EGG, layerImages(loadImage("res/items/dragon_egg.png")));
         BLOCK_IMAGES.put(GameMap.NETHER_BRICK_FENCE, layerImages(loadImage("res/blocks/nether_bricks.png")));
+        BLOCK_IMAGES.put(GameMap.OAK_FENCE, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.BIRCH_FENCE, layerImages(loadImage("res/blocks/birch_planks.png")));
+        BLOCK_IMAGES.put(GameMap.COBBLESTONE_WALL, layerImages(loadImage("res/blocks/cobblestone.png")));
+        BLOCK_IMAGES.put(GameMap.GLASS, layerImages(loadImage("res/blocks/glass.png")));
+        BLOCK_IMAGES.put(GameMap.WHITE_CARPET, layerImages(loadImage("res/blocks/white_carpet.png")));
         BLOCK_IMAGES.put(GameMap.NETHER_QUARTZ_ORE, layerImages(loadImage("res/blocks/nether_quartz_ore.png")));
         BLOCK_IMAGES.put(GameMap.QUARTZ_BLOCK, layerImages(loadImage("res/blocks/quartz_block.png")));
         BLOCK_IMAGES.put(GameMap.GLOWSTONE, layerImages(loadImage("res/blocks/glowstone.png")));
@@ -191,6 +239,9 @@ public final class Textures {
         BLOCK_IMAGES.put(GameMap.BEDROCK, layerImages(loadImage("res/blocks/bedrock.png")));
         BLOCK_IMAGES.put(GameMap.CRYING_OBSIDIAN, layerImages(loadImage("res/blocks/crying_obsidian.png")));
         BLOCK_IMAGES.put(GameMap.DRIED_GHAST, layerImages(loadImage("res/blocks/dried_ghast.png")));
+        BLOCK_IMAGES.put(GameMap.RED_BED, layerImages(loadImage("res/blocks/red_bed_foot.png")));
+        BLOCK_IMAGES.put(GameMap.RED_BED_HEAD, layerImages(loadImage("res/blocks/red_bed_head.png")));
+        BLOCK_IMAGES.put(GameMap.TNT, layerImages(loadImage("res/blocks/tnt_side.png")));
         //矿石和石头一样，第一层就压暗，看着像埋在石头里
         //煤炭矿的黑点太密，整张图比石头暗一截，提亮一点补回来
         BLOCK_IMAGES.put(GameMap.COAL_ORE, layerImages(brighten(loadImage("res/blocks/coal_ore.png"), 1.5), STONE_SHADES));
@@ -429,8 +480,12 @@ public final class Textures {
                 loadImage("res/items/splash_potion_fire_resistance.png"));
         ITEM_IMAGES.put(GameMap.ENCHANTED_BOOK, loadImage("res/items/enchanted_book.png"));
         ITEM_IMAGES.put(GameMap.GLASS_BOTTLE, loadImage("res/items/glass_bottle.png"));
+        ITEM_IMAGES.put(GameMap.DRAGON_BREATH, loadImage("res/items/dragon_breath.png"));
+        ITEM_IMAGES.put(GameMap.DRAGON_DEATH_PREVIEW, loadImage("res/items/dragon_death_preview.png"));
         ITEM_IMAGES.put(GameMap.BLAZE_POWDER, loadImage("res/items/blaze_powder.png"));
         ITEM_IMAGES.put(GameMap.ENDER_EYE, loadImage("res/items/ender_eye.png"));
+        ITEM_IMAGES.put(GameMap.RED_BED, loadImage("res/items/red_bed.png"));
+        ITEM_IMAGES.put(GameMap.TNT, loadImage("res/items/tnt.png"));
 
         BOW_PULL[0] = loadImage("res/items/bow_pulling_0.png");
         BOW_PULL[1] = loadImage("res/items/bow_pulling_1.png");
@@ -458,6 +513,8 @@ public final class Textures {
         foodHungerEmptyFlashIcon = loadImage("res/hud/food_empty_hunger_blinking.png");
         HUNGER_EFFECT_ICON = loadImage("res/gui/hunger_effect.png");
         FIRE_RESISTANCE_ICON = loadImage("res/gui/fire_resistance.png");
+        RED_BED_HEAD_WEST = loadImage("res/blocks/red_bed_head_west.png");
+        RED_BED_FOOT_WEST = loadImage("res/blocks/red_bed_foot_west.png");
 
         foodRingThick = makeOutlined(foodIcon, 16, 3, Color.YELLOW);
         foodRingThin = makeOutlined(foodIcon, 16, 2, Color.YELLOW);
