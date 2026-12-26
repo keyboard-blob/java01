@@ -476,7 +476,11 @@ public final class PlayerRenderer {
         }
 
         if (img == null) {
-            if (GameMap.isBlockType(type)) {
+            //小按钮、压力板和拉杆拿在手里按物品图标画，不按整块材料方块的图标画
+            if (GameMap.isButtonBlock(type) || GameMap.isPressurePlateBlock(type)
+                    || type == GameMap.LEVER) {
+                img = Textures.ITEM_IMAGES.get(type);
+            } else if (GameMap.isBlockType(type)) {
                 BufferedImage[] arr = Textures.BLOCK_IMAGES.get(type);
                 if (arr == null) return;
 

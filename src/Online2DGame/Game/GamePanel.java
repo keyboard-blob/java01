@@ -38,6 +38,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private static final double DRAGON_CHARGE_MAX_SPEED = 42.0;
     private static final double DRAGON_CHARGE_GLIDE_TIME = 1.5;
     private static final double DRAGON_DEATH_HEIGHT_ABOVE_ALTAR = 12.0;
+    private static final double DRAGON_DEATH_RAY_SIZE = 2.0;
     private boolean dragonViewActive = false;
     private int playerWidth = (int) (0.5 * blockSize);
     private int playerHeight = (int) (1.9 * blockSize);
@@ -567,6 +568,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             applySave(save);
         }
 
+        if (gameMap != null) gameMap.registerExistingTrapdoors();
+
         initWeatherState();
 
         //刚进游戏不算切换快捷栏，先不弹名字
@@ -622,6 +625,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         storage[12]=new ItemStack(GameMap.COBBLESTONE_WALL,64);
         storage[13]=new ItemStack(GameMap.GLASS,64);
         storage[14]=new ItemStack(GameMap.WHITE_CARPET,64);
+        storage[15]=new ItemStack(GameMap.LADDER,64);
+        storage[16]=new ItemStack(GameMap.OAK_DOOR,64);
+        storage[17]=new ItemStack(GameMap.IRON_DOOR,64);
+        storage[18]=new ItemStack(GameMap.OAK_BUTTON,64);
+        storage[19]=new ItemStack(GameMap.STONE_BUTTON,64);
+        storage[20]=new ItemStack(GameMap.LEVER,64);
+        storage[21]=new ItemStack(GameMap.OAK_PRESSURE_PLATE,64);
+        storage[22]=new ItemStack(GameMap.STONE_PRESSURE_PLATE,64);
+        storage[23]=new ItemStack(GameMap.IRON_PRESSURE_PLATE,64);
+        storage[24]=new ItemStack(GameMap.GOLD_PRESSURE_PLATE,64);
+        storage[25]=new ItemStack(GameMap.IRON_TRAPDOOR,64);
 //        storage[9]=new ItemStack(GameMap.SPAWN_ENDERMAN,16);
 //        storage[10]=new ItemStack(GameMap.SPAWN_WITHER_SKELETON,16);
 //        storage[11]=new ItemStack(GameMap.SPAWN_SHULKER,16);
@@ -978,7 +992,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         Mob target = mobAt(worldX, worldY);
         if (target != null) {
-            //轮廓跟正常的目标高亮走，不因为够不着或隔着东西就不画
+            //调试模式下够不着的生物不再描轮廓，普通模式保持原样
+            if (debugInfoVisible && !isMobWithinReach(target)) return;
             drawMobOutline(g, target);
             return;
         }
@@ -989,8 +1004,143 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         if (block == GameMap.AIR || !isValidGrid(gridX, gridY)) return;
 
-        //铁栏杆这类高处的透明轮廓也要显示，不再限制在够得着范围
+        //调试模式下超出放置距离的方块不再描轮廓
+        if (debugInfoVisible && !isWithinReach(gridX, gridY)) return;
+
         drawBlockOutline(g, gridX, gridY, currentLayer, block);
+    }
+
+    private void drawPlacementPreview(Graphics g) {
+        //放置虚影只在调试模式开启时显示
+        if (!debugInfoVisible) return;
+        if (dead || paused || inventoryOpen || tableOpen || furnaceOpen || chestOpen) return;
+
+        int gridX = getGridX(mouseX);
+        int gridY = getGridY(mouseY);
+        PlacementPreview preview = buildPlacementPreview(gridX, gridY, currentLayer, handItem(0));
+        if (preview == null || preview.cells.isEmpty()) return;
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.55f));
+        BlockRenderer renderer = new BlockRenderer(gameMap, blockSize, cameraX, cameraY,
+                currentLayer, true);
+        renderer.setChestStates(chests);
+        for (PlacementPreview.Cell cell : preview.cells) {
+            renderer.drawPreviewCell(g2, cell);
+        }
+        g2.dispose();
+    }
+
+    private PlacementPreview buildPlacementPreview(int gridX, int gridY, int layer, ItemStack item) {
+        if (item == null || item.count <= 0) return null;
+        if (!isValidGrid(gridX, gridY) || !isWithinReach(gridX, gridY)) return null;
+        if (hasBlockBelow(gridX, gridY, layer)) return null;
+
+        int type = item.type;
+        int here = gameMap.getBlock(gridX, gridY, layer);
+
+        if (type == GameMap.RED_BED) {
+            return buildBedPreview(gridX, gridY, layer);
+        }
+        if (!isBlock(item)) return null;
+
+        PlacementPreview preview = new PlacementPreview();
+
+        if (type == GameMap.LADDER) {
+            if (here != GameMap.AIR || !hasBackgroundFullBlock(gridX, gridY, layer)) return null;
+            preview.add(gridX, gridY, layer, type);
+            return preview;
+        }
+
+        if (GameMap.isDoorBlock(type)) {
+            if (gridY <= 0 || here != GameMap.AIR
+                    || gameMap.getBlock(gridX, gridY - 1, layer) != GameMap.AIR
+                    || !isSolidAt(gridX, gridY + 1, layer)) return null;
+            boolean left = cursorLeftHalf(gridX, gridY);
+            PlacementPreview.Cell lower = preview.add(gridX, gridY, layer, type);
+            lower.doorBaseY = gridY;
+            lower.doorFacingLeft = left;
+            lower.doorOpen = false;
+            PlacementPreview.Cell upper = preview.add(gridX, gridY - 1, layer, type);
+            upper.doorBaseY = gridY;
+            upper.doorFacingLeft = left;
+            upper.doorOpen = false;
+            return preview;
+        }
+
+        if (GameMap.isButtonBlock(type) || type == GameMap.LEVER) {
+            if (here != GameMap.AIR) return null;
+            int orientation = redstoneInstallationOrientation(gridX, gridY, layer);
+            if (orientation < 0) return null;
+            PlacementPreview.Cell cell = preview.add(gridX, gridY, layer, type);
+            cell.orientation = orientation;
+            return preview;
+        }
+
+        if (GameMap.isPressurePlateBlock(type)) {
+            if (here != GameMap.AIR
+                    || !isFullBlockForDragonEgg(gridX, gridY + 1, layer)) return null;
+            preview.add(gridX, gridY, layer, type);
+            return preview;
+        }
+
+        //草、蕨、树苗、火把这些也照着真实放置条件来，不能放的就不画虚影
+        if (BlockRenderer.isPlant(type)) {
+            int below = gameMap.getBlock(gridX, gridY + 1, layer);
+            if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) return null;
+        }
+        if (type == GameMap.SAPLING || type == GameMap.BIRCH_SAPLING) {
+            int below = gameMap.getBlock(gridX, gridY + 1, layer);
+            if (below != GameMap.DIRT && below != GameMap.GRASS_BLOCK) return null;
+        }
+        if (type == GameMap.TORCH) {
+            if (!hasSupportBelow(gridX, gridY) && !hasBackgroundBlock(gridX, gridY)) return null;
+        }
+
+        if (GameMap.isSlabBlock(type)) {
+            int state = slabPlacementState(gridX, gridY, layer, type, cursorTopHalf(gridX, gridY));
+            if (state < 0) return null;
+            if (layer == 0 && playerOccupiesCell(gridX, gridY)) return null;
+            PlacementPreview.Cell cell = preview.add(gridX, gridY, layer, type);
+            cell.slabState = state;
+            return preview;
+        }
+
+        if (here != GameMap.AIR && here != GameMap.WATER && here != GameMap.LAVA) return null;
+        if (layer == 0 && type != GameMap.TORCH && playerOccupiesCell(gridX, gridY)) return null;
+
+        int placeType = type;
+        if (type == GameMap.SAPLING) placeType = GameMap.SAPLING_BLOCK;
+        if (type == GameMap.BIRCH_SAPLING) placeType = GameMap.BIRCH_SAPLING_BLOCK;
+
+        PlacementPreview.Cell cell = preview.add(gridX, gridY, layer, placeType);
+        if (GameMap.isTrapdoorBlock(placeType)) {
+            cell.trapdoorTop = cursorTopHalf(gridX, gridY);
+        }
+        if (GameMap.isStairsBlock(placeType)) {
+            cell.stairsFlipped = cursorLeftHalf(gridX, gridY);
+            cell.stairsInverted = cursorTopHalf(gridX, gridY);
+        }
+        return preview;
+    }
+
+    private PlacementPreview buildBedPreview(int footX, int footY, int layer) {
+        int headX = footX + (placementFacingLeft() ? -1 : 1);
+        if (!isValidGrid(footX, footY) || !isValidGrid(headX, footY)) return null;
+        if (gameMap.getBlock(footX, footY, layer) != GameMap.AIR
+                || gameMap.getBlock(headX, footY, layer) != GameMap.AIR) return null;
+        if (hasBlockBelow(footX, footY, layer) || hasBlockBelow(headX, footY, layer)) return null;
+        if (!hasSupportBelowAt(footX, footY, layer) || !hasSupportBelowAt(headX, footY, layer)) return null;
+        if (layer == 0 && (playerOccupiesCell(footX, footY) || playerOccupiesCell(headX, footY))) {
+            return null;
+        }
+
+        PlacementPreview preview = new PlacementPreview();
+        PlacementPreview.Cell foot = preview.add(footX, footY, layer, GameMap.RED_BED);
+        foot.bedPartnerDx = headX - footX;
+        PlacementPreview.Cell head = preview.add(headX, footY, layer, GameMap.RED_BED_HEAD);
+        head.bedPartnerDx = footX - headX;
+        return preview;
     }
 
     //和光标方块高亮同一套颜色
@@ -1803,13 +1953,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 m.dragonDeathTime, maxRadius, growRate));
 
         double[] world = MobRenderer.dragonSpritePointToWorld(m, uv[0], uv[1]);
-        for (int i = 0; i < 2; i++) {
-            double angle = random.nextDouble() * Math.PI * 2;
-            double length = 6.0 + random.nextDouble() * 4.0;
-            double duration = 2.0 + random.nextDouble() * 2.0;
-            dragonDeathRays.add(new DragonDeathRay(world[0], world[1], angle, length,
-                    duration, random.nextInt(3)));
-        }
+        double angle = random.nextDouble() * Math.PI * 2;
+        double length = (6.0 + random.nextDouble() * 4.0) * DRAGON_DEATH_RAY_SIZE;
+        double duration = 2.0 + random.nextDouble() * 2.0;
+        dragonDeathRays.add(new DragonDeathRay(world[0], world[1], angle, length,
+                duration, random.nextInt(3)));
     }
 
     private void updateDragonDeathRays(double seconds) {
@@ -2464,8 +2612,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 double t1 = (s + 1) / (double) segments;
                 double d0 = t0 * ray.length * blockSize;
                 double d1 = t1 * ray.length * blockSize;
-                double w0 = (0.10 + 0.55 * t0) * blockSize;
-                double w1 = (0.10 + 0.55 * t1) * blockSize;
+                double w0 = (0.10 + 0.55 * t0) * blockSize * DRAGON_DEATH_RAY_SIZE;
+                double w1 = (0.10 + 0.55 * t1) * blockSize * DRAGON_DEATH_RAY_SIZE;
                 int alpha0 = (int) Math.round(180 * fade * Math.pow(1.0 - t0, 1.25));
                 int alpha1 = (int) Math.round(180 * fade * Math.pow(1.0 - t1, 1.25));
                 if (alpha0 <= 1 && alpha1 <= 1) continue;
@@ -4457,6 +4605,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (GameMap.isSlabBlock(block)
                 && gameMap.getSlabState(gridX, gridY, layer) != GameMap.SLAB_DOUBLE) return false;
         if (block == GameMap.IRON_BARS || GameMap.isFenceOrWallBlock(block)
+                || GameMap.isDoorBlock(block)
                 || block == GameMap.WHITE_CARPET
                 || block == GameMap.RED_BED || block == GameMap.RED_BED_HEAD
                 || block == GameMap.DRAGON_EGG) return false;
@@ -4467,8 +4616,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private boolean isSolidAt(int gridX, int gridY, int layer) {
         int block = gameMap.getBlock(gridX, gridY, layer);
 
-        //打开的活板门没有碰撞
+        //打开的活板门和门没有碰撞；按钮、拉杆、压力板、梯子也不挡路
         if (GameMap.isTrapdoorBlock(block) && gameMap.isTrapdoorOpen(gridX, gridY, layer)) return false;
+        if (GameMap.isDoorBlock(block)) return !gameMap.isDoorOpen(gridX, gridY, layer);
+        if (block == GameMap.LADDER || GameMap.isButtonBlock(block)
+                || GameMap.isPressurePlateBlock(block) || block == GameMap.LEVER) return false;
 
         return block != GameMap.AIR && block != GameMap.WATER && block != GameMap.LAVA
                 && block != GameMap.TORCH
@@ -4959,6 +5111,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 g.drawLine(screenX, screenY, screenX + blockSize, screenY + blockSize);
                 g.drawLine(screenX + blockSize, screenY, screenX, screenY + blockSize);
             }
+
+            //手里拿着方块时，先在光标格画一个半透明的放置虚影
+            drawPlacementPreview(g);
 
             //光标真正指着的方块或生物轮廓，平时就描出来
             drawTargetOutline(g);
@@ -7104,6 +7259,40 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || BlockRenderer.isCrop(blockType);
     }
 
+    private void cycleLayerAtCursor() {
+        int gridX = getGridX(mouseX);
+        int gridY = getGridY(mouseY);
+        if (!isValidGrid(gridX, gridY)) return;
+
+        //只保留光标这一列里真正露在外面的可操作层；被覆盖层挡住的不算
+        int[] layers = GameMap.PLAYABLE_LAYERS;
+        java.util.List<Integer> available = new java.util.ArrayList<>();
+        for (int layer : layers) {
+            if (!hasBlockBelow(gridX, gridY, layer)) available.add(layer);
+        }
+        if (available.isEmpty()) return;
+
+        int currentPos = -1;
+        for (int i = 0; i < layers.length; i++) {
+            if (layers[i] == currentLayer) {
+                currentPos = i;
+                break;
+            }
+        }
+        if (currentPos < 0) {
+            currentLayer = available.get(0);
+            return;
+        }
+
+        for (int step = 1; step <= layers.length; step++) {
+            int layer = layers[(currentPos + step) % layers.length];
+            if (available.contains(layer)) {
+                currentLayer = layer;
+                return;
+            }
+        }
+    }
+
     private boolean isOuterLayerCoveringPlayer() {
         int left = (int) Math.floor(playerX);
         int right = (int) Math.floor(playerX + 0.5 - 0.0001);
@@ -7160,6 +7349,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.SNOW) return 0.2;
         if (blockType == GameMap.GLASS) return 0.3;
         if (blockType == GameMap.WHITE_CARPET) return 0.1;
+        if (blockType == GameMap.LADDER) return 0.4;
+        if (blockType == GameMap.OAK_DOOR) return 3.0;
+        if (blockType == GameMap.IRON_DOOR) return 5.0;
+        if (GameMap.isButtonBlock(blockType) || blockType == GameMap.LEVER
+                || GameMap.isPressurePlateBlock(blockType)) return 0.5;
         if (blockType == GameMap.LEAVES) return 0.2;
         if (blockType == GameMap.BIRCH_LEAVES) return 0.2;
 
@@ -7179,6 +7373,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (blockType == GameMap.CRAFTING_TABLE) return 2.5;
         if (blockType == GameMap.CHEST) return 2.5;
         if (blockType == GameMap.OAK_TRAPDOOR || blockType == GameMap.BIRCH_TRAPDOOR) return 3.0;
+        if (blockType == GameMap.IRON_TRAPDOOR) return 5.0;
         if (blockType == GameMap.FURNACE) return 3.5;
 
         //下界方块
@@ -7369,7 +7564,8 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 || blockType == GameMap.DEEPSLATE_SLAB
                 || blockType == GameMap.NETHER_BRICK_SLAB
                 || blockType == GameMap.END_STONE
-                || blockType == GameMap.IRON_BARS)) return speed;
+                || blockType == GameMap.IRON_BARS
+                || blockType == GameMap.IRON_TRAPDOOR)) return speed;
 
         if (isShovel && (blockType == GameMap.DIRT || blockType == GameMap.GRASS_BLOCK
                 || blockType == GameMap.SAND || blockType == GameMap.GRAVEL
@@ -8074,7 +8270,11 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (isBedBlock(brokenType)) {
                     removeBedPartner(currentGridX, currentGridY, currentLayer, brokenType);
                 }
-                if (GameMap.isSlabBlock(brokenType)
+                if (GameMap.isDoorBlock(brokenType)) {
+                    int baseY = gameMap.doorBaseY(currentGridX, currentGridY, currentLayer);
+                    gameMap.setBlock(currentGridX, baseY, currentLayer, GameMap.AIR);
+                    gameMap.setBlock(currentGridX, baseY - 1, currentLayer, GameMap.AIR);
+                } else if (GameMap.isSlabBlock(brokenType)
                         && gameMap.getSlabState(currentGridX, currentGridY, currentLayer)
                         == GameMap.SLAB_DOUBLE) {
                     //双半砖只掉选中的那一半，另一半留下
@@ -8083,6 +8283,9 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 } else {
                     gameMap.setBlock(currentGridX, currentGridY, currentLayer, GameMap.AIR);
                 }
+
+                //支撑方块没了，贴在上面的梯子/按钮/拉杆/压力板也跟着掉
+                checkComponentSupportAfterBreak(currentGridX, currentGridY, currentLayer);
 
                 //末地水晶碎了会爆炸，顺便把龙打疼并让它来扫射
                 if (brokenType == GameMap.END_CRYSTAL) {
@@ -8173,6 +8376,151 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    private boolean hasBackgroundFullBlock(int gridX, int gridY, int layer) {
+        for (int l = layer + 1; l < GameMap.OUTER_LAYER; l++) {
+            if (isFullBlockForDragonEgg(gridX, gridY, l)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasFullSupport(int gridX, int gridY, int layer) {
+        return isFullBlockForDragonEgg(gridX, gridY, layer);
+    }
+
+    private void dropAttachedComponent(int x, int y, int layer, int block) {
+        if (block == GameMap.AIR) return;
+        gameMap.setBlock(x, y, layer, GameMap.AIR);
+        spawnDroppedItem(block, 1, x, y);
+    }
+
+    private void checkComponentSupportAfterBreak(int x, int y, int layer) {
+        //后层方块没了，前面的梯子和背面按钮/拉杆跟着掉
+        for (int l = 0; l < layer; l++) {
+            int block = gameMap.getBlock(x, y, l);
+            if (block == GameMap.LADDER && !hasBackgroundFullBlock(x, y, l)) {
+                dropAttachedComponent(x, y, l, block);
+            } else if ((GameMap.isButtonBlock(block) || block == GameMap.LEVER)
+                    && gameMap.componentOrientation(x, y, l) == GameMap.REDSTONE_BACK
+                    && !hasBackgroundFullBlock(x, y, l)) {
+                dropAttachedComponent(x, y, l, block);
+            }
+        }
+
+        //压力板下面的方块没了
+        int above = gameMap.getBlock(x, y - 1, layer);
+        if (GameMap.isPressurePlateBlock(above) && !isFullBlockForDragonEgg(x, y, layer)) {
+            dropAttachedComponent(x, y - 1, layer, above);
+        }
+
+        //挂在被挖方块左右/下面的按钮或拉杆
+        int left = gameMap.getBlock(x - 1, y, layer);
+        if ((GameMap.isButtonBlock(left) || left == GameMap.LEVER)
+                && gameMap.componentOrientation(x - 1, y, layer) == GameMap.REDSTONE_RIGHT
+                && !isFullBlockForDragonEgg(x, y, layer)) {
+            dropAttachedComponent(x - 1, y, layer, left);
+        }
+        int right = gameMap.getBlock(x + 1, y, layer);
+        if ((GameMap.isButtonBlock(right) || right == GameMap.LEVER)
+                && gameMap.componentOrientation(x + 1, y, layer) == GameMap.REDSTONE_LEFT
+                && !isFullBlockForDragonEgg(x, y, layer)) {
+            dropAttachedComponent(x + 1, y, layer, right);
+        }
+        int aboveBlock = gameMap.getBlock(x, y - 1, layer);
+        if ((GameMap.isButtonBlock(aboveBlock) || aboveBlock == GameMap.LEVER)
+                && gameMap.componentOrientation(x, y - 1, layer) == GameMap.REDSTONE_DOWN
+                && !isFullBlockForDragonEgg(x, y, layer)) {
+            dropAttachedComponent(x, y - 1, layer, aboveBlock);
+        }
+
+        //门下面的支撑没了，两格门一起掉
+        int doorAbove = gameMap.getBlock(x, y - 1, layer);
+        if (GameMap.isDoorBlock(doorAbove)
+                && gameMap.doorBaseY(x, y - 1, layer) == y - 1) {
+            gameMap.setBlock(x, y - 1, layer, GameMap.AIR);
+            gameMap.setBlock(x, y - 2, layer, GameMap.AIR);
+            spawnDroppedItem(doorAbove, 1, x, y - 1);
+        }
+    }
+
+    private void consumeHeldItem(ItemStack item) {
+        item.count--;
+        if (item.count <= 0) setHandItem(useHand, null);
+    }
+
+    private boolean tryPlaceLadder(int gridX, int gridY, int layer, ItemStack item) {
+        if (gameMap.getBlock(gridX, gridY, layer) != GameMap.AIR) return false;
+        if (!hasBackgroundFullBlock(gridX, gridY, layer)) return false;
+
+        gameMap.setBlock(gridX, gridY, layer, GameMap.LADDER);
+        consumeHeldItem(item);
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
+    private boolean tryPlaceDoor(int gridX, int gridY, int layer, ItemStack item) {
+        if (gridY <= 0 || gameMap.getBlock(gridX, gridY, layer) != GameMap.AIR
+                || gameMap.getBlock(gridX, gridY - 1, layer) != GameMap.AIR) return false;
+        if (!isSolidAt(gridX, gridY + 1, layer)) return false;
+
+        int type = item.type;
+        boolean left = cursorLeftHalf(gridX, gridY);
+        gameMap.setBlock(gridX, gridY, layer, type);
+        gameMap.setBlock(gridX, gridY - 1, layer, type);
+        gameMap.registerDoor(gridX, gridY, layer, left);
+        consumeHeldItem(item);
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
+    private boolean tryPlacePressurePlate(int gridX, int gridY, int layer, ItemStack item) {
+        if (gameMap.getBlock(gridX, gridY, layer) != GameMap.AIR) return false;
+        if (!isFullBlockForDragonEgg(gridX, gridY + 1, layer)) return false;
+
+        gameMap.setBlock(gridX, gridY, layer, item.type);
+        gameMap.registerPlate(gridX, gridY, layer);
+        consumeHeldItem(item);
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
+    private int redstoneInstallationOrientation(int gridX, int gridY, int layer) {
+        boolean leftSupport = isFullBlockForDragonEgg(gridX - 1, gridY, layer);
+        boolean rightSupport = isFullBlockForDragonEgg(gridX + 1, gridY, layer);
+        boolean belowSupport = isFullBlockForDragonEgg(gridX, gridY + 1, layer);
+        boolean backSupport = hasBackgroundFullBlock(gridX, gridY, layer);
+
+        boolean leftHalf = cursorLeftHalf(gridX, gridY);
+        boolean topHalf = cursorTopHalf(gridX, gridY);
+        int orientation = -1;
+
+        if (backSupport && cursorCenter(gridX, gridY)) orientation = GameMap.REDSTONE_BACK;
+        else if (leftHalf && leftSupport) orientation = GameMap.REDSTONE_LEFT;
+        else if (!leftHalf && rightSupport) orientation = GameMap.REDSTONE_RIGHT;
+        else if (!topHalf && belowSupport) orientation = GameMap.REDSTONE_DOWN;
+        else if (backSupport) orientation = GameMap.REDSTONE_BACK;
+        else if (leftSupport) orientation = GameMap.REDSTONE_LEFT;
+        else if (rightSupport) orientation = GameMap.REDSTONE_RIGHT;
+        else if (belowSupport) orientation = GameMap.REDSTONE_DOWN;
+        return orientation;
+    }
+
+    private boolean tryPlaceRedstoneComponent(int gridX, int gridY, int layer, ItemStack item) {
+        if (gameMap.getBlock(gridX, gridY, layer) != GameMap.AIR) return false;
+
+        int orientation = redstoneInstallationOrientation(gridX, gridY, layer);
+        if (orientation < 0) return false;
+
+        gameMap.setBlock(gridX, gridY, layer, item.type);
+        gameMap.setComponentOrientation(gridX, gridY, layer, orientation);
+        consumeHeldItem(item);
+        swinging = true;
+        swingTime = 0;
+        return true;
+    }
+
     //编号在方块区间里才能放到地上
     private boolean isBlock(ItemStack currentItem) {
         //树苗是物品，但能当方块种下去
@@ -8183,24 +8531,25 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     }
 
     //半砖物品只有一个编号，放的时候按光标决定上半/下半；同一材料能叠成双半砖
+    private int slabPlacementState(int gridX, int gridY, int layer, int slabId, boolean top) {
+        int here = gameMap.getBlock(gridX, gridY, layer);
+        if (here == GameMap.AIR || here == GameMap.WATER || here == GameMap.LAVA) {
+            return top ? GameMap.SLAB_TOP : GameMap.SLAB_BOTTOM;
+        }
+        if (here == slabId) {
+            int oldState = gameMap.getSlabState(gridX, gridY, layer);
+            if (top && oldState == GameMap.SLAB_BOTTOM) return GameMap.SLAB_DOUBLE;
+            if (!top && oldState == GameMap.SLAB_TOP) return GameMap.SLAB_DOUBLE;
+        }
+        return -1;
+    }
+
     private boolean tryPlaceSlab(int gridX, int gridY, int layer, ItemStack item, boolean top) {
         int slabId = item.type;
         if (!GameMap.isSlabBlock(slabId)) return false;
 
-        int here = gameMap.getBlock(gridX, gridY, layer);
-        int state;
-
-        if (here == GameMap.AIR || here == GameMap.WATER || here == GameMap.LAVA) {
-            state = top ? GameMap.SLAB_TOP : GameMap.SLAB_BOTTOM;
-        } else if (here == slabId) {
-            int oldState = gameMap.getSlabState(gridX, gridY, layer);
-            if (oldState == GameMap.SLAB_DOUBLE) return false;
-            if (top && oldState == GameMap.SLAB_BOTTOM) state = GameMap.SLAB_DOUBLE;
-            else if (!top && oldState == GameMap.SLAB_TOP) state = GameMap.SLAB_DOUBLE;
-            else return false;
-        } else {
-            return false;
-        }
+        int state = slabPlacementState(gridX, gridY, layer, slabId, top);
+        if (state < 0) return false;
 
         if (layer == 0 && playerOccupiesCell(gridX, gridY)) return false;
 
@@ -8230,6 +8579,13 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
     private boolean cursorTopHalf(int gridX, int gridY) {
         double mouseWorldY = cameraY + mouseY / (double) blockSize;
         return mouseWorldY - gridY < 0.5;
+    }
+
+    private boolean cursorCenter(int gridX, int gridY) {
+        double mouseWorldX = cameraX + mouseX / (double) blockSize;
+        double mouseWorldY = cameraY + mouseY / (double) blockSize;
+        return Math.abs(mouseWorldX - gridX - 0.5) < 0.2
+                && Math.abs(mouseWorldY - gridY - 0.5) < 0.2;
     }
 
     private boolean cursorLeftHalf(int gridX, int gridY) {
@@ -8479,6 +8835,23 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
             if (!isBlock(currentItem)) return;
 
+            if (currentItem.type == GameMap.LADDER) {
+                tryPlaceLadder(gridX, gridY, currentLayer, currentItem);
+                return;
+            }
+            if (GameMap.isDoorBlock(currentItem.type)) {
+                tryPlaceDoor(gridX, gridY, currentLayer, currentItem);
+                return;
+            }
+            if (GameMap.isButtonBlock(currentItem.type) || currentItem.type == GameMap.LEVER) {
+                tryPlaceRedstoneComponent(gridX, gridY, currentLayer, currentItem);
+                return;
+            }
+            if (GameMap.isPressurePlateBlock(currentItem.type)) {
+                tryPlacePressurePlate(gridX, gridY, currentLayer, currentItem);
+                return;
+            }
+
             //草和蕨只能种在泥土或草方块上
             if (BlockRenderer.isPlant(currentItem.type)) {
                 int below = gameMap.getBlock(gridX, gridY + 1, currentLayer);
@@ -8525,6 +8898,10 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 if (currentItem.type == GameMap.BIRCH_SAPLING) placeType = GameMap.BIRCH_SAPLING_BLOCK;
 
                 gameMap.setBlock(gridX, gridY, currentLayer, placeType);
+                if (GameMap.isTrapdoorBlock(placeType)) {
+                    //活板门按点击的上/下半格放；同一格只放一个，不像半砖那样叠两个
+                    gameMap.setTrapdoorTop(gridX, gridY, currentLayer, cursorTopHalf(gridX, gridY));
+                }
                 if (GameMap.isStairsBlock(placeType)) {
                     //点哪半边，哪半边就是实心；缺口在斜对角
                     gameMap.setStairsFlipped(gridX, gridY, currentLayer,
@@ -10148,6 +10525,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
         int block = gameMap.getBlock(cellX, cellY, layer);
 
+        //关着的门只有门轴那一侧半格厚；开着的门 isSolidAt 已经返回 false 了
+        if (GameMap.isDoorBlock(block)) {
+            boolean left = gameMap.isDoorFacingLeft(cellX, cellY, layer);
+            if (left ? pointX >= cellX + 0.5 : pointX < cellX + 0.5) return Double.NaN;
+        }
+
+        //活板门关着时按上/下半格占位
+        if (GameMap.isTrapdoorBlock(block)) {
+            return gameMap.isTrapdoorTop(cellX, cellY, layer) ? cellY : cellY + 0.5;
+        }
+
         //围栏/石墙本身有两格高的判定；上方放了任何方块（完整或不完整）就不再额外占第二格
         if (GameMap.isFenceOrWallBlock(block) && fenceUpperCellIsEmpty(cellX, cellY, layer)) {
             return cellY - 1.0;
@@ -10184,6 +10572,17 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         if (!isSolidAt(cellX, cellY, layer)) return Double.NaN;
 
         int block = gameMap.getBlock(cellX, cellY, layer);
+
+        //门只有门轴一侧半格厚
+        if (GameMap.isDoorBlock(block)) {
+            boolean left = gameMap.isDoorFacingLeft(cellX, cellY, layer);
+            if (left ? pointX >= cellX + 0.5 : pointX < cellX + 0.5) return Double.NaN;
+        }
+
+        //活板门按上/下半格算底边
+        if (GameMap.isTrapdoorBlock(block)) {
+            return gameMap.isTrapdoorTop(cellX, cellY, layer) ? cellY + 0.5 : cellY + 1;
+        }
 
         if (GameMap.isSlabBlock(block)) {
             return gameMap.getSlabState(cellX, cellY, layer) == GameMap.SLAB_TOP
@@ -10384,7 +10783,15 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
 
 
         //竖直先算目的地，头顶撞到就贴住天花板
-        if (swimming) {
+        boolean onLadder = !swimming && isOnLadder();
+        if (onLadder && sneaking) {
+            velocityY = 0;
+        } else if (onLadder && upHeld) {
+            //梯子只能慢慢爬，不能像跳一样窜上去
+            velocityY = -0.055 * deltaTime;
+        } else if (onLadder) {
+            velocityY = 0.025 * deltaTime;
+        } else if (swimming) {
             //水里：重力很轻，慢慢沉；按着跳键就往上浮
             double gravityScale = inLava ? (sneaking ? 0.18 : 0.08) : (sneaking ? 0.3 : 0.15);
             velocityY += GRAVITY * gravityScale * deltaTime;
@@ -10627,6 +11034,20 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         int gx = (int) Math.floor(playerX + 0.25);
         int gy = (int) Math.floor(playerY);
         return gameMap.getBlock(gx, gy, 0) == type;
+    }
+
+    //身上碰到梯子就能攀爬
+    private boolean isOnLadder() {
+        int x1 = (int) Math.floor(playerX);
+        int x2 = (int) Math.floor(playerX + 0.49);
+        int from = (int) Math.floor(playerY - 1.9);
+        int to = (int) Math.floor(playerY);
+        for (int x = x1; x <= x2; x++) {
+            for (int y = from; y <= to; y++) {
+                if (gameMap.getBlock(x, y, currentLayer) == GameMap.LADDER) return true;
+            }
+        }
+        return false;
     }
 
     //脚或者头碰到这种方块都算
@@ -12606,6 +13027,170 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
     }
 
+    private boolean isRedstonePoweredAt(int x, int y, int layer) {
+        if (gameMap.isPowerSourceActive(x - 1, y, layer)
+                || gameMap.isPowerSourceActive(x + 1, y, layer)
+                || gameMap.isPowerSourceActive(x, y - 1, layer)
+                || gameMap.isPowerSourceActive(x, y + 1, layer)) return true;
+
+        for (int dl = -1; dl <= 1; dl += 2) {
+            int otherLayer = layer + dl;
+            if (otherLayer < 0 || otherLayer >= GameMap.LAYER_COUNT) continue;
+            if (gameMap.isPowerSourceActive(x, y, otherLayer)) return true;
+        }
+        return false;
+    }
+
+    private double plateDelay(int type) {
+        if (type == GameMap.OAK_PRESSURE_PLATE) return 1.0;
+        if (type == GameMap.STONE_PRESSURE_PLATE) return 0.75;
+        if (type == GameMap.IRON_PRESSURE_PLATE) return 0.5;
+        if (type == GameMap.GOLD_PRESSURE_PLATE) return 0.25;
+        return 0.5;
+    }
+
+    private boolean plateTouchesPlayer(int x, int y, int layer) {
+        if (layer != 0) return false;
+        return playerX + 0.49 > x && playerX < x + 1
+                && playerY > y && playerY - 1.9 < y + 1;
+    }
+
+    private boolean plateTouchesMob(int x, int y, int layer, Mob m) {
+        if (layer != 0) return false;
+        double left = m.x - m.width() / 2.0;
+        double right = m.x + m.width() / 2.0;
+        double top = m.y - m.height();
+        return right > x && left < x + 1 && m.y > y && top < y + 1;
+    }
+
+    private boolean isPlateOccupied(int x, int y, int layer, int type) {
+        if (plateTouchesPlayer(x, y, layer)) return true;
+
+        if (layer == 0) {
+            for (Mob m : mobs) {
+                if (m.health > 0 && plateTouchesMob(x, y, layer, m)) return true;
+            }
+            if (type == GameMap.IRON_PRESSURE_PLATE || type == GameMap.GOLD_PRESSURE_PLATE) {
+                for (DroppedItem d : drops) {
+                    if (d.x >= x && d.x < x + 1 && d.y >= y && d.y < y + 1) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void updateRedstone(double seconds) {
+        gameMap.tickRedstoneTimers(seconds);
+
+        //压力板：踩上去就保持触发，离开后按材质延迟回弹
+        for (Long key : new java.util.ArrayList<>(gameMap.getPlatePositions())) {
+            int x = GameMap.componentKeyX(key);
+            int y = GameMap.componentKeyY(key);
+            int layer = GameMap.componentKeyLayer(key);
+            int block = gameMap.getBlock(x, y, layer);
+            if (!GameMap.isPressurePlateBlock(block)) {
+                gameMap.getPlatePositions().remove(key);
+                continue;
+            }
+            if (isPlateOccupied(x, y, layer, block)) {
+                gameMap.touchPlate(x, y, layer, plateDelay(block));
+            }
+        }
+
+        //活板门也吃红石：铁活板门完全自动；木活板门手动还能开，但拉下红石时会被顶开，断电再合上
+        for (Long key : new java.util.ArrayList<>(gameMap.getTrapdoorPositions())) {
+            int x = GameMap.componentKeyX(key);
+            int y = GameMap.componentKeyY(key);
+            int layer = GameMap.componentKeyLayer(key);
+            int block = gameMap.getBlock(x, y, layer);
+            if (!GameMap.isTrapdoorBlock(block)) {
+                gameMap.getTrapdoorPositions().remove(key);
+                gameMap.setTrapdoorPowered(x, y, layer, false);
+                continue;
+            }
+
+            boolean powered = isRedstonePoweredAt(x, y, layer);
+            if (block == GameMap.IRON_TRAPDOOR) {
+                gameMap.setTrapdoorOpen(x, y, layer, powered);
+                gameMap.setTrapdoorPowered(x, y, layer, powered);
+                continue;
+            }
+
+            boolean wasPowered = gameMap.isTrapdoorPowered(x, y, layer);
+            if (powered) {
+                gameMap.setTrapdoorOpen(x, y, layer, true);
+                gameMap.setTrapdoorPowered(x, y, layer, true);
+            } else if (wasPowered) {
+                gameMap.setTrapdoorOpen(x, y, layer, false);
+                gameMap.setTrapdoorPowered(x, y, layer, false);
+            }
+        }
+
+        //铁门完全由红石信号控制
+        for (Long key : new java.util.ArrayList<>(gameMap.getDoorBases())) {
+            int x = GameMap.componentKeyX(key);
+            int y = GameMap.componentKeyY(key);
+            int layer = GameMap.componentKeyLayer(key);
+            int block = gameMap.getBlock(x, y, layer);
+            if (!GameMap.isDoorBlock(block)) {
+                gameMap.getDoorBases().remove(key);
+                continue;
+            }
+            if (block != GameMap.IRON_DOOR) continue;
+
+            boolean powered = isRedstonePoweredAt(x, y, layer)
+                    || isRedstonePoweredAt(x, y - 1, layer);
+            gameMap.setDoorOpen(x, y, layer, powered);
+        }
+
+        //TNT 旁边有正在输出的按钮、拉杆或压力板就点燃
+        igniteTntNearActiveSources();
+    }
+
+    private void igniteTntNearActiveSources() {
+        for (Long key : new java.util.ArrayList<>(gameMap.getButtonLeverPositions())) {
+            int x = GameMap.componentKeyX(key);
+            int y = GameMap.componentKeyY(key);
+            int layer = GameMap.componentKeyLayer(key);
+            int block = gameMap.getBlock(x, y, layer);
+            if ((GameMap.isButtonBlock(block) || block == GameMap.LEVER)
+                    && gameMap.isPowerSourceActive(x, y, layer)) {
+                igniteTntAroundSource(x, y, layer);
+            }
+        }
+        for (Long key : new java.util.ArrayList<>(gameMap.getPlatePositions())) {
+            int x = GameMap.componentKeyX(key);
+            int y = GameMap.componentKeyY(key);
+            int layer = GameMap.componentKeyLayer(key);
+            int block = gameMap.getBlock(x, y, layer);
+            if (GameMap.isPressurePlateBlock(block)
+                    && gameMap.isPowerSourceActive(x, y, layer)) {
+                igniteTntAroundSource(x, y, layer);
+            }
+        }
+    }
+
+    private void igniteTntAroundSource(int sourceX, int sourceY, int sourceLayer) {
+        igniteTntAt(sourceX - 1, sourceY, sourceLayer);
+        igniteTntAt(sourceX + 1, sourceY, sourceLayer);
+        igniteTntAt(sourceX, sourceY - 1, sourceLayer);
+        igniteTntAt(sourceX, sourceY + 1, sourceLayer);
+
+        for (int dl = -1; dl <= 1; dl += 2) {
+            int layer = sourceLayer + dl;
+            if (layer >= 0 && layer < GameMap.LAYER_COUNT) {
+                igniteTntAt(sourceX, sourceY, layer);
+            }
+        }
+    }
+
+    private void igniteTntAt(int x, int y, int layer) {
+        if (!isValidGrid(x, y) || layer < 0 || layer >= GameMap.LAYER_COUNT) return;
+        if (gameMap.getBlock(x, y, layer) == GameMap.TNT) {
+            primeTntBlock(x, y, layer, 4.0);
+        }
+    }
+
     private void updateGame() {
 
         //装备栏可能被鼠标拖动换过，护甲值跟着刷新
@@ -12752,6 +13337,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
                 plantBlock();
             }
 
+            updateRedstone(deltaTime * 0.016);
             playerMove(deltaTime);
             updateNetherPortal(deltaTime);
             updateHunger(deltaTime);
@@ -13001,14 +13587,7 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
         }
 
         if (key == KeyEvent.VK_SPACE) {
-            currentLayer++;
-            //第 3 层是远景背景，跳过；最外边那层也要能切到
-            if (currentLayer == 3) {
-                currentLayer = GameMap.OUTER_LAYER;
-            }
-            if (currentLayer >= GameMap.LAYER_COUNT) {
-                currentLayer = 0;
-            }
+            cycleLayerAtCursor();
         }
         if (key == KeyEvent.VK_1) selectedSlot = 0;
         if (key == KeyEvent.VK_2) selectedSlot = 1;
@@ -13176,9 +13755,36 @@ public class GamePanel extends JPanel implements KeyListener, MouseListener, Mou
             if (isValidGrid(targetX, targetY) && isWithinReach(targetX, targetY)) {
                 int targetBlock = gameMap.getBlock(targetX, targetY, currentLayer);
 
-                //活板门右键开关，空手拿着别的东西也能点
+                //木活板门右键开关；铁活板门只能靠红石，通电时木活板门也按着不让关
                 if (GameMap.isTrapdoorBlock(targetBlock)) {
-                    gameMap.toggleTrapdoor(targetX, targetY, currentLayer);
+                    if (targetBlock != GameMap.IRON_TRAPDOOR
+                            && !isRedstonePoweredAt(targetX, targetY, currentLayer)) {
+                        gameMap.toggleTrapdoor(targetX, targetY, currentLayer);
+                    }
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
+                if (targetBlock == GameMap.OAK_DOOR) {
+                    gameMap.toggleDoor(targetX, targetY, currentLayer);
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
+                if (GameMap.isButtonBlock(targetBlock)) {
+                    gameMap.pressButton(targetX, targetY, currentLayer,
+                            GameMap.isButtonBlock(targetBlock) && targetBlock == GameMap.STONE_BUTTON
+                                    ? 0.75 : 1.0);
+                    swinging = true;
+                    swingTime = 0;
+                    return;
+                }
+
+                if (targetBlock == GameMap.LEVER) {
+                    gameMap.setLeverOn(targetX, targetY, currentLayer,
+                            !gameMap.isLeverOn(targetX, targetY, currentLayer));
                     swinging = true;
                     swingTime = 0;
                     return;

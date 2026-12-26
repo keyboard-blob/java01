@@ -2,6 +2,7 @@ package Online2DGame.Game;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
 //方块怎么画都在这儿：贴图、没有贴图时的纯色块、描边、深浅压暗
@@ -73,8 +74,23 @@ public final class BlockRenderer {
     //箱子的配对和盖子打开程度都从这里查
     private java.util.Map<Long, ChestState> chestStates;
 
+    //只用于画放置虚影的那个格子，不影响真实地图状态
+    private PlacementPreview.Cell previewCell;
+
     public void setChestStates(java.util.Map<Long, ChestState> chestStates) {
         this.chestStates = chestStates;
+    }
+
+    public void drawPreviewCell(Graphics g, PlacementPreview.Cell cell) {
+        previewCell = cell;
+        draw(g, cell.x, cell.y, cell.layer, cell.block, false);
+        previewCell = null;
+    }
+
+    private PlacementPreview.Cell previewAt(int x, int y, int layer) {
+        if (previewCell == null) return null;
+        if (previewCell.x == x && previewCell.y == y && previewCell.layer == layer) return previewCell;
+        return null;
     }
 
     public BlockRenderer(GameMap map, int blockSize, double cameraX, double cameraY,
@@ -119,8 +135,7 @@ public final class BlockRenderer {
                 || blockType == GameMap.FIRE
                 || blockType == GameMap.SOUL_FIRE
                 || blockType == GameMap.NETHER_PORTAL
-                || blockType == GameMap.OAK_TRAPDOOR
-                || blockType == GameMap.BIRCH_TRAPDOOR
+                || GameMap.isTrapdoorBlock(blockType)
                 || blockType == GameMap.SPAWNER
                 || GameMap.isStairsBlock(blockType)
                 || GameMap.isSlabBlock(blockType)
@@ -131,6 +146,9 @@ public final class BlockRenderer {
                 || blockType == GameMap.IRON_BARS
                 || blockType == GameMap.GLASS
                 || blockType == GameMap.WHITE_CARPET
+                || blockType == GameMap.LADDER
+                || GameMap.isDoorBlock(blockType)
+                || GameMap.isRedstoneComponent(blockType)
                 || blockType == GameMap.END_CRYSTAL
                 || blockType == GameMap.RED_BED
                 || blockType == GameMap.RED_BED_HEAD;
@@ -167,6 +185,39 @@ public final class BlockRenderer {
         //世界坐标减摄像机偏移才是屏幕坐标
         int screenX = x * blockSize - offsetX;
         int screenY = y * blockSize - offsetY;
+
+        if (blockType == GameMap.LADDER) {
+            BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+            if (arr != null && arr[layer] != null) {
+                g.drawImage(arr[layer], screenX, screenY, null);
+            }
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+            return;
+        }
+
+        if (GameMap.isDoorBlock(blockType)) {
+            drawDoor(g, x, y, layer, blockType, screenX, screenY);
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+            return;
+        }
+
+        if (GameMap.isPressurePlateBlock(blockType)) {
+            drawPressurePlate(g, x, y, layer, blockType, screenX, screenY);
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+            return;
+        }
+
+        if (GameMap.isButtonBlock(blockType)) {
+            drawButton(g, x, y, layer, blockType, screenX, screenY);
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+            return;
+        }
+
+        if (blockType == GameMap.LEVER) {
+            drawLever(g, x, y, layer, screenX, screenY);
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+            return;
+        }
 
         //岩浆跟水一个道理：按等级决定画多高，只有最上面那格才缩，源是满格
         if (blockType == GameMap.LAVA) {
@@ -229,24 +280,31 @@ public final class BlockRenderer {
 
         //活板门：关闭时只画顶部一条侧面，打开时画整张顶面
         if (GameMap.isTrapdoorBlock(blockType)) {
-            boolean open = map.isTrapdoorOpen(x, y, layer);
+            PlacementPreview.Cell pv = previewAt(x, y, layer);
+            boolean open = pv != null ? pv.trapdoorOpen : map.isTrapdoorOpen(x, y, layer);
             BufferedImage img;
 
             if (open) {
                 img = blockType == GameMap.OAK_TRAPDOOR
                         ? Textures.OAK_TRAPDOOR_TOP
-                        : Textures.BIRCH_TRAPDOOR_TOP;
+                        : blockType == GameMap.BIRCH_TRAPDOOR
+                        ? Textures.BIRCH_TRAPDOOR_TOP : Textures.IRON_TRAPDOOR_TOP;
                 if (img != null) {
                     g.drawImage(img, screenX, screenY, blockSize, blockSize, null);
                 }
             } else {
                 img = blockType == GameMap.OAK_TRAPDOOR
                         ? Textures.OAK_TRAPDOOR_SIDE
-                        : Textures.BIRCH_TRAPDOOR_SIDE;
+                        : blockType == GameMap.BIRCH_TRAPDOOR
+                        ? Textures.BIRCH_TRAPDOOR_SIDE : Textures.IRON_TRAPDOOR_SIDE;
                 if (img != null) {
-                    g.drawImage(img, screenX, screenY, blockSize, img.getHeight(), null);
+                    boolean isTop = pv != null ? pv.trapdoorTop : map.isTrapdoorTop(x, y, layer);
+                    int sideH = img.getHeight();
+                    int sideY = isTop ? screenY : screenY + blockSize - sideH;
+                    g.drawImage(img, screenX, sideY, blockSize, sideH, null);
                 }
             }
+            drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
             return;
         }
 
@@ -257,8 +315,9 @@ public final class BlockRenderer {
             if (arr != null && arr[layer] != null) {
                 BufferedImage img = arr[layer];
                 int halfH = blockSize / 2;
-                boolean flipped = map.isStairsFlipped(x, y, layer);
-                boolean inverted = map.isStairsInverted(x, y, layer);
+                PlacementPreview.Cell pv = previewAt(x, y, layer);
+                boolean flipped = pv != null ? pv.stairsFlipped : map.isStairsFlipped(x, y, layer);
+                boolean inverted = pv != null ? pv.stairsInverted : map.isStairsInverted(x, y, layer);
                 int stepW = blockSize / 2;
                 int stepX = flipped ? screenX : screenX + blockSize - stepW;
                 int srcX = flipped ? img.getWidth() / 2 : 0;
@@ -294,7 +353,8 @@ public final class BlockRenderer {
             if (arr != null && arr[layer] != null) {
                 BufferedImage img = arr[layer];
                 int halfH = blockSize / 2;
-                int state = map.getSlabState(x, y, layer);
+                PlacementPreview.Cell pv = previewAt(x, y, layer);
+                int state = pv != null ? pv.slabState : map.getSlabState(x, y, layer);
 
                 if (state == GameMap.SLAB_DOUBLE) {
                     g.drawImage(img, screenX, screenY, blockSize, blockSize, null);
@@ -513,7 +573,8 @@ public final class BlockRenderer {
         BufferedImage bedFootOverride = null;
 
         //床的方向只在放下时记录一次；这里按记录的方向选外侧床腿，别把两截床接成一条
-        int bedDx = map.getBedPartnerDx(x, y, layer);
+        PlacementPreview.Cell previewBed = previewAt(x, y, layer);
+        int bedDx = previewBed != null ? previewBed.bedPartnerDx : map.getBedPartnerDx(x, y, layer);
         if (bedDx == 0) {
             if (blockType == GameMap.RED_BED_HEAD) {
                 if (map.getBlock(x + 1, y, layer) == GameMap.RED_BED) bedDx = 1;
@@ -610,7 +671,12 @@ public final class BlockRenderer {
             g.fillRect(screenX, screenY, blockSize, blockSize);
         }
 
-        //只有最前面那层画边框，后面的层画了也被挡住，白花时间
+        drawLayerHighlight(g, screenX, screenY, layer, blockType, frontLayer);
+    }
+
+    //调试模式下的层级高亮描边；自定义渲染的分支也要调用它
+    private void drawLayerHighlight(Graphics g, int screenX, int screenY,
+                                    int layer, int blockType, boolean frontLayer) {
         if (!frontLayer) return;
 
         //床的上半截本来就是透明的，再画格子边就会像床旁边飘着一个淡框
@@ -722,6 +788,141 @@ public final class BlockRenderer {
 
         g.drawImage(Textures.CHEST_LATCH_IMAGE,
                 x, screenY - lift, blockSize, blockSize, null);
+    }
+
+    private void drawDoor(Graphics g, int x, int y, int layer, int blockType,
+                          int screenX, int screenY) {
+        PlacementPreview.Cell pv = previewAt(x, y, layer);
+        boolean top = y < (pv != null ? pv.doorBaseY : map.doorBaseY(x, y, layer));
+        BufferedImage img = blockType == GameMap.OAK_DOOR
+                ? (top ? Textures.OAK_DOOR_TOP : Textures.OAK_DOOR_BOTTOM)
+                : (top ? Textures.IRON_DOOR_TOP : Textures.IRON_DOOR_BOTTOM);
+        if (img == null) return;
+
+        boolean open = pv != null ? pv.doorOpen : map.isDoorOpen(x, y, layer);
+        if (open) {
+            g.drawImage(img, screenX, screenY, blockSize, blockSize, null);
+            return;
+        }
+
+        //关着时看门轴那一侧的侧面，不再把整张门面压扁；打开时整张门面朝外
+        int w = Math.max(2, blockSize * 3 / 16);
+        boolean facingLeft = pv != null ? pv.doorFacingLeft : map.isDoorFacingLeft(x, y, layer);
+        int dx = facingLeft ? screenX : screenX + blockSize - w;
+        int sx = facingLeft ? 0 : blockSize - w;
+        g.drawImage(img, dx, screenY, dx + w, screenY + blockSize,
+                sx, 0, sx + w, blockSize, null);
+    }
+
+    private void drawPressurePlate(Graphics g, int x, int y, int layer, int blockType,
+                                   int screenX, int screenY) {
+        BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+        if (arr == null || arr[layer] == null) return;
+        double w = blockSize * 14.0 / 16.0;
+        PlacementPreview.Cell pv = previewAt(x, y, layer);
+        boolean down = pv != null ? pv.plateDown : map.isPlateDown(x, y, layer);
+        double h = (down ? 0.5 : 1.0) * blockSize / 16.0;
+        double left = screenX + blockSize / 16.0;
+        double top = screenY + blockSize - h;
+        drawTextureRect(g, arr[layer], left, top, left + w, top + h);
+    }
+
+    private void drawButton(Graphics g, int x, int y, int layer, int blockType,
+                            int screenX, int screenY) {
+        BufferedImage[] arr = Textures.BLOCK_IMAGES.get(blockType);
+        if (arr == null || arr[layer] == null) return;
+        BufferedImage img = arr[layer];
+        PlacementPreview.Cell pv = previewAt(x, y, layer);
+        boolean pressed = pv != null ? pv.buttonDown : map.isButtonDown(x, y, layer);
+        int orientation = pv != null ? pv.orientation : map.componentOrientation(x, y, layer);
+
+        if (orientation == GameMap.REDSTONE_LEFT) {
+            int w = Math.max(1, Math.round(blockSize * (pressed ? 1 : 2) / 16.0f));
+            int h = Math.max(2, Math.round(blockSize * 6 / 16.0f));
+            int top = screenY + (blockSize - h) / 2;
+            drawImageRect(g, img, screenX, top, screenX + w, top + h);
+        } else if (orientation == GameMap.REDSTONE_RIGHT) {
+            int w = Math.max(1, Math.round(blockSize * (pressed ? 1 : 2) / 16.0f));
+            int h = Math.max(2, Math.round(blockSize * 6 / 16.0f));
+            int top = screenY + (blockSize - h) / 2;
+            drawImageRect(g, img, screenX + blockSize - w, top, screenX + blockSize, top + h);
+        } else if (orientation == GameMap.REDSTONE_BACK) {
+            int w = Math.max(2, Math.round(blockSize * (pressed ? 5 : 6) / 16.0f));
+            int h = w;
+            int left = screenX + (blockSize - w) / 2;
+            int top = screenY + (blockSize - h) / 2;
+            drawImageRect(g, img, left, top, left + w, top + h);
+        } else {
+            int w = Math.max(2, Math.round(blockSize * 6 / 16.0f));
+            int h = Math.max(1, Math.round(blockSize * (pressed ? 1 : 2) / 16.0f));
+            int left = screenX + (blockSize - w) / 2;
+            drawImageRect(g, img, left, screenY + blockSize - h,
+                    left + w, screenY + blockSize);
+        }
+    }
+
+    private void drawLever(Graphics g, int x, int y, int layer, int screenX, int screenY) {
+        BufferedImage[] baseArr = Textures.BLOCK_IMAGES.get(GameMap.COBBLESTONE);
+        if (baseArr == null || baseArr[layer] == null) return;
+        BufferedImage base = baseArr[layer];
+        PlacementPreview.Cell pv = previewAt(x, y, layer);
+        int orientation = pv != null ? pv.orientation : map.componentOrientation(x, y, layer);
+        boolean on = pv != null ? pv.leverOn : map.isLeverOn(x, y, layer);
+
+        int baseW;
+        int baseH;
+        int baseX;
+        int baseY;
+        if (orientation == GameMap.REDSTONE_LEFT || orientation == GameMap.REDSTONE_RIGHT) {
+            baseW = Math.max(2, Math.round(blockSize * 3 / 16.0f));
+            baseH = Math.max(2, Math.round(blockSize * 6 / 16.0f));
+            baseX = orientation == GameMap.REDSTONE_LEFT ? screenX : screenX + blockSize - baseW;
+            baseY = screenY + (blockSize - baseH) / 2;
+        } else {
+            baseW = Math.max(2, Math.round(blockSize * 6 / 16.0f));
+            baseH = Math.max(1, Math.round(blockSize * 3 / 16.0f));
+            baseX = screenX + (blockSize - baseW) / 2;
+            baseY = screenY + blockSize - baseH;
+        }
+        drawImageRect(g, base, baseX, baseY, baseX + baseW, baseY + baseH);
+
+        BufferedImage stick = Textures.LEVER_STICK;
+        if (stick == null) return;
+
+        double pivotX = baseX + baseW / 2.0;
+        double pivotY = baseY + baseH / 2.0;
+        double angle = (on ? -0.65 : 0.65);
+        //左墙：关在右上，拉下在右下；右墙反过来
+        if (orientation == GameMap.REDSTONE_LEFT) {
+            angle = on ? Math.PI - 0.75 : 0.75;
+        } else if (orientation == GameMap.REDSTONE_RIGHT) {
+            angle = on ? -(Math.PI - 0.75) : -0.75;
+        }
+        //只有地面和背面时杆子从底座向上伸
+        if (orientation == GameMap.REDSTONE_DOWN || orientation == GameMap.REDSTONE_BACK) {
+            pivotY = baseY;
+        }
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.translate(pivotX, pivotY);
+        g2.rotate(angle);
+        g2.drawImage(stick, -blockSize / 2, -blockSize, blockSize, blockSize, null);
+        g2.dispose();
+    }
+
+    private void drawImageRect(Graphics g, BufferedImage img,
+                               double x1, double y1, double x2, double y2) {
+        drawTextureRect(g, img, x1, y1, x2, y2);
+    }
+
+    private void drawTextureRect(Graphics g, BufferedImage img,
+                                 double x1, double y1, double x2, double y2) {
+        if (img == null || x2 <= x1 || y2 <= y1) return;
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.translate(x1, y1);
+        g2.scale((x2 - x1) / img.getWidth(), (y2 - y1) / img.getHeight());
+        g2.drawImage(img, 0, 0, null);
+        g2.dispose();
     }
 
     //每层的压暗系数：越靠后的层，深度压得更狠、也更依赖光照

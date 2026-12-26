@@ -64,6 +64,7 @@ public final class ItemNames {
             case GameMap.POTATO_CROP: return "马铃薯作物";
             case GameMap.OAK_TRAPDOOR: return "橡木活板门";
             case GameMap.BIRCH_TRAPDOOR: return "桦木活板门";
+        case GameMap.IRON_TRAPDOOR: return "铁活板门";
             case GameMap.FIRE: return "火";
             case GameMap.SOUL_FIRE: return "灵魂火";
             case GameMap.GRAVEL: return "沙砾";
@@ -83,6 +84,16 @@ public final class ItemNames {
     case GameMap.COBBLESTONE_WALL: return "圆石墙";
     case GameMap.GLASS: return "玻璃";
     case GameMap.WHITE_CARPET: return "羊毛地毯";
+    case GameMap.LADDER: return "梯子";
+    case GameMap.OAK_DOOR: return "橡木门";
+    case GameMap.IRON_DOOR: return "铁门";
+    case GameMap.OAK_BUTTON: return "橡木按钮";
+    case GameMap.STONE_BUTTON: return "石按钮";
+    case GameMap.LEVER: return "拉杆";
+    case GameMap.OAK_PRESSURE_PLATE: return "橡木压力板";
+    case GameMap.STONE_PRESSURE_PLATE: return "石压力板";
+    case GameMap.IRON_PRESSURE_PLATE: return "铁压力板";
+    case GameMap.GOLD_PRESSURE_PLATE: return "金压力板";
             case GameMap.NETHER_QUARTZ_ORE: return "下界石英矿";
             case GameMap.QUARTZ_BLOCK: return "下界石英块";
             case GameMap.GLOWSTONE: return "萤石";

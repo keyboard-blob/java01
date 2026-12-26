@@ -27,6 +27,7 @@ public class Crafting {
             new Recipe(new String[]{"PPP", "P P", "PPP"}, GameMap.CHEST, 1, false),
             new Recipe(new String[]{"PPP", "PPP"}, GameMap.OAK_TRAPDOOR, 2, false),
             new Recipe(new String[]{"PPP", "PPP"}, GameMap.BIRCH_TRAPDOOR, 2, false),
+            new Recipe(new String[]{"II", "II"}, GameMap.IRON_TRAPDOOR, 1, false),
             //下界砖块、楼梯、围栏
             new Recipe(new String[]{"NN", "NN"}, GameMap.NETHER_BRICKS, 1, false),
             new Recipe(new String[]{"X  ", "XX ", "XXX"}, GameMap.NETHER_BRICK_STAIRS, 4, false),
@@ -43,7 +44,19 @@ public class Crafting {
             new Recipe(new String[]{"PSP", "PSP"}, GameMap.OAK_FENCE, 3, false),
             new Recipe(new String[]{"PSP", "PSP"}, GameMap.BIRCH_FENCE, 3, false),
             new Recipe(new String[]{"RRR", "RRR"}, GameMap.COBBLESTONE_WALL, 6, false),
+            new Recipe(new String[]{"III", "III"}, GameMap.IRON_BARS, 16, false),
             new Recipe(new String[]{"vv"}, GameMap.WHITE_CARPET, 3, false),
+            //梯子、门和红石元件
+            new Recipe(new String[]{"S S", "SSS", "S S"}, GameMap.LADDER, 3, false),
+            new Recipe(new String[]{"PP", "PP", "PP"}, GameMap.OAK_DOOR, 3, false),
+            new Recipe(new String[]{"II", "II", "II"}, GameMap.IRON_DOOR, 3, false),
+            new Recipe(new String[]{"P"}, GameMap.OAK_BUTTON, 1, true),
+            new Recipe(new String[]{"R"}, GameMap.STONE_BUTTON, 1, true),
+            new Recipe(new String[]{"S", "R"}, GameMap.LEVER, 1, false),
+            new Recipe(new String[]{"PP"}, GameMap.OAK_PRESSURE_PLATE, 1, false),
+            new Recipe(new String[]{"RR"}, GameMap.STONE_PRESSURE_PLATE, 1, false),
+            new Recipe(new String[]{"II"}, GameMap.IRON_PRESSURE_PLATE, 1, false),
+            new Recipe(new String[]{"GG"}, GameMap.GOLD_PRESSURE_PLATE, 1, false),
             //石英块、萤石
             new Recipe(new String[]{"QQ", "QQ"}, GameMap.QUARTZ_BLOCK, 1, false),
             new Recipe(new String[]{"ZZ", "ZZ"}, GameMap.GLOWSTONE, 1, false),

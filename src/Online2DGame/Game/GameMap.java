@@ -218,6 +218,21 @@ public class GameMap implements java.io.Serializable {
     public static final int GLASS = 97;
     public static final int WHITE_CARPET = 98;
 
+    //新的门、梯子和红石元件。物品编号从 100 开始，所以这些新方块放到 241 以后
+    public static final int LADDER = 241;
+    public static final int OAK_DOOR = 242;
+    public static final int IRON_DOOR = 243;
+    public static final int OAK_BUTTON = 244;
+    public static final int STONE_BUTTON = 245;
+    public static final int LEVER = 246;
+    public static final int OAK_PRESSURE_PLATE = 247;
+    public static final int STONE_PRESSURE_PLATE = 248;
+    public static final int IRON_PRESSURE_PLATE = 249;
+    public static final int GOLD_PRESSURE_PLATE = 250;
+    public static final int IRON_TRAPDOOR = 251;
+    public static final int EXTRA_BLOCK_START = LADDER;
+    public static final int EXTRA_BLOCK_END = IRON_TRAPDOOR;
+
     public static final int SLAB_BOTTOM = 0;
     public static final int SLAB_TOP = 1;
     public static final int SLAB_DOUBLE = 2;
@@ -1309,7 +1324,25 @@ public class GameMap implements java.io.Serializable {
 
     //编号落在方块区间就是方块
     public static boolean isBlockType(int type) {
-        return type >= AIR && type <= LAST_BLOCK;
+        return (type >= AIR && type <= LAST_BLOCK)
+                || (type >= EXTRA_BLOCK_START && type <= EXTRA_BLOCK_END);
+    }
+
+    public static boolean isDoorBlock(int type) {
+        return type == OAK_DOOR || type == IRON_DOOR;
+    }
+
+    public static boolean isButtonBlock(int type) {
+        return type == OAK_BUTTON || type == STONE_BUTTON;
+    }
+
+    public static boolean isPressurePlateBlock(int type) {
+        return type == OAK_PRESSURE_PLATE || type == STONE_PRESSURE_PLATE
+                || type == IRON_PRESSURE_PLATE || type == GOLD_PRESSURE_PLATE;
+    }
+
+    public static boolean isRedstoneComponent(int type) {
+        return isButtonBlock(type) || isPressurePlateBlock(type) || type == LEVER;
     }
 
     //能不能当燃料烧：木头、木板、工作台、树叶
@@ -3341,11 +3374,76 @@ public class GameMap implements java.io.Serializable {
     //小麦长到第几阶段了
     private final java.util.Map<Long, Integer> cropStage = new java.util.HashMap<>();
 
-    //哪些活板门是打开的
+    //哪些活板门是打开的；所有活板门位置和上次是否由红石供电
     private java.util.Set<Long> openTrapdoors = new java.util.HashSet<>();
+    private java.util.Set<Long> trapdoorPositions = new java.util.HashSet<>();
+    private java.util.Set<Long> poweredTrapdoors = new java.util.HashSet<>();
+    //哪些活板门放在格子的上半格
+    private java.util.Set<Long> topTrapdoors = new java.util.HashSet<>();
 
     public static boolean isTrapdoorBlock(int blockType) {
-        return blockType == OAK_TRAPDOOR || blockType == BIRCH_TRAPDOOR;
+        return blockType == OAK_TRAPDOOR || blockType == BIRCH_TRAPDOOR
+                || blockType == IRON_TRAPDOOR;
+    }
+
+    private static void ensureTrapdoorSets(GameMap map) {
+        if (map.openTrapdoors == null) map.openTrapdoors = new java.util.HashSet<>();
+        if (map.trapdoorPositions == null) map.trapdoorPositions = new java.util.HashSet<>();
+        if (map.poweredTrapdoors == null) map.poweredTrapdoors = new java.util.HashSet<>();
+        if (map.topTrapdoors == null) map.topTrapdoors = new java.util.HashSet<>();
+    }
+
+    public java.util.Set<Long> getTrapdoorPositions() {
+        ensureTrapdoorSets(this);
+        return trapdoorPositions;
+    }
+
+    public boolean isTrapdoorPowered(int x, int y, int layer) {
+        ensureTrapdoorSets(this);
+        return poweredTrapdoors.contains(leafKey(x, y, layer));
+    }
+
+    public void setTrapdoorPowered(int x, int y, int layer, boolean powered) {
+        ensureTrapdoorSets(this);
+        long key = leafKey(x, y, layer);
+        if (powered) poweredTrapdoors.add(key);
+        else poweredTrapdoors.remove(key);
+    }
+
+    public void registerTrapdoor(int x, int y, int layer) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (!isTrapdoorBlock(map[x][y][layer])) return;
+        ensureTrapdoorSets(this);
+        trapdoorPositions.add(leafKey(x, y, layer));
+    }
+
+    public boolean isTrapdoorTop(int x, int y, int layer) {
+        ensureTrapdoorSets(this);
+        return topTrapdoors.contains(leafKey(x, y, layer));
+    }
+
+    public void setTrapdoorTop(int x, int y, int layer, boolean top) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
+        if (!isTrapdoorBlock(map[x][y][layer])) return;
+        ensureTrapdoorSets(this);
+        long key = leafKey(x, y, layer);
+        if (top) topTrapdoors.add(key);
+        else topTrapdoors.remove(key);
+    }
+
+    //读档后把老存档里的活板门也登记进来，红石才找得到它们
+    public void registerExistingTrapdoors() {
+        ensureTrapdoorSets(this);
+        trapdoorPositions.clear();
+        for (int x = 0; x < map.length; x++) {
+            for (int y = 0; y < map[0].length; y++) {
+                for (int layer = 0; layer < map[0][0].length; layer++) {
+                    if (isTrapdoorBlock(map[x][y][layer])) {
+                        trapdoorPositions.add(leafKey(x, y, layer));
+                    }
+                }
+            }
+        }
     }
 
     public boolean isTrapdoorOpen(int x, int y, int layer) {
@@ -3357,7 +3455,8 @@ public class GameMap implements java.io.Serializable {
         if (x < 0 || y < 0 || x >= map.length || y >= map[0].length) return;
         if (!isTrapdoorBlock(map[x][y][layer])) return;
 
-        if (openTrapdoors == null) openTrapdoors = new java.util.HashSet<>();
+        ensureTrapdoorSets(this);
+        registerTrapdoor(x, y, layer);
         long key = leafKey(x, y, layer);
 
         if (open) openTrapdoors.add(key);
@@ -3369,6 +3468,220 @@ public class GameMap implements java.io.Serializable {
         if (!isTrapdoorBlock(map[x][y][layer])) return;
 
         setTrapdoorOpen(x, y, layer, !isTrapdoorOpen(x, y, layer));
+    }
+
+    //===== 门、梯子、按钮、压力板、拉杆 =====
+    public static final int REDSTONE_BACK = 0;
+    public static final int REDSTONE_LEFT = 1;
+    public static final int REDSTONE_RIGHT = 2;
+    public static final int REDSTONE_DOWN = 3;
+
+    private java.util.Set<Long> doorBases = new java.util.HashSet<>();
+    private java.util.Set<Long> openDoors = new java.util.HashSet<>();
+    private java.util.Set<Long> leftDoors = new java.util.HashSet<>();
+    private java.util.Set<Long> leversOn = new java.util.HashSet<>();
+    private java.util.Map<Long, Double> buttonTimers = new java.util.HashMap<>();
+    private java.util.Map<Long, Double> plateTimers = new java.util.HashMap<>();
+    private java.util.Set<Long> platePositions = new java.util.HashSet<>();
+    private java.util.Map<Long, Integer> componentOrientation = new java.util.HashMap<>();
+
+    private static long componentKey(int x, int y, int layer) {
+        return ((long) x << 40) | ((long) y << 8) | layer;
+    }
+
+    private static void ensureDoorSets(GameMap map) {
+        if (map == null) return;
+        if (map.doorBases == null) map.doorBases = new java.util.HashSet<>();
+        if (map.openDoors == null) map.openDoors = new java.util.HashSet<>();
+        if (map.leftDoors == null) map.leftDoors = new java.util.HashSet<>();
+        if (map.leversOn == null) map.leversOn = new java.util.HashSet<>();
+        if (map.buttonTimers == null) map.buttonTimers = new java.util.HashMap<>();
+        if (map.plateTimers == null) map.plateTimers = new java.util.HashMap<>();
+        if (map.platePositions == null) map.platePositions = new java.util.HashSet<>();
+        if (map.componentOrientation == null) map.componentOrientation = new java.util.HashMap<>();
+    }
+
+    public static int componentKeyX(long key) {
+        return (int) (key >> 40);
+    }
+
+    public static int componentKeyY(long key) {
+        return (int) ((key >> 8) & 0xFFFFFF);
+    }
+
+    public static int componentKeyLayer(long key) {
+        return (int) (key & 0xFF);
+    }
+
+    public java.util.Set<Long> getDoorBases() {
+        ensureDoorSets(this);
+        return doorBases;
+    }
+
+    public java.util.Set<Long> getPlatePositions() {
+        ensureDoorSets(this);
+        return platePositions;
+    }
+
+    public void registerPlate(int x, int y, int layer) {
+        ensureDoorSets(this);
+        platePositions.add(componentKey(x, y, layer));
+    }
+
+    //门有上下两格，状态记在下面那一格
+    public int doorBaseY(int x, int y, int layer) {
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length
+                || layer < 0 || layer >= map[0][0].length) return y;
+        int block = map[x][y][layer];
+        if (!isDoorBlock(block)) return y;
+        if (y + 1 < map[0].length && map[x][y + 1][layer] == block) return y + 1;
+        return y;
+    }
+
+    public boolean isDoorOpen(int x, int y, int layer) {
+        ensureDoorSets(this);
+        int baseY = doorBaseY(x, y, layer);
+        return openDoors.contains(componentKey(x, baseY, layer));
+    }
+
+    public void setDoorOpen(int x, int y, int layer, boolean open) {
+        ensureDoorSets(this);
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length
+                || layer < 0 || layer >= map[0][0].length) return;
+        int baseY = doorBaseY(x, y, layer);
+        if (!isDoorBlock(map[x][baseY][layer])) return;
+        long key = componentKey(x, baseY, layer);
+        doorBases.add(key);
+        if (open) openDoors.add(key);
+        else openDoors.remove(key);
+    }
+
+    public void toggleDoor(int x, int y, int layer) {
+        if (!isDoorBlock(getBlock(x, y, layer))) return;
+        setDoorOpen(x, y, layer, !isDoorOpen(x, y, layer));
+    }
+
+    public boolean isDoorFacingLeft(int x, int y, int layer) {
+        ensureDoorSets(this);
+        int baseY = doorBaseY(x, y, layer);
+        return leftDoors.contains(componentKey(x, baseY, layer));
+    }
+
+    public void setDoorFacingLeft(int x, int y, int layer, boolean left) {
+        ensureDoorSets(this);
+        if (x < 0 || y < 0 || x >= map.length || y >= map[0].length
+                || layer < 0 || layer >= map[0][0].length) return;
+        int baseY = doorBaseY(x, y, layer);
+        if (!isDoorBlock(map[x][baseY][layer])) return;
+        long key = componentKey(x, baseY, layer);
+        doorBases.add(key);
+        if (left) leftDoors.add(key);
+        else leftDoors.remove(key);
+    }
+
+    public void registerDoor(int x, int y, int layer, boolean left) {
+        ensureDoorSets(this);
+        long key = componentKey(x, y, layer);
+        doorBases.add(key);
+        openDoors.remove(key);
+        if (left) leftDoors.add(key);
+        else leftDoors.remove(key);
+    }
+
+    public boolean isLeverOn(int x, int y, int layer) {
+        ensureDoorSets(this);
+        return leversOn.contains(componentKey(x, y, layer));
+    }
+
+    public void setLeverOn(int x, int y, int layer, boolean on) {
+        ensureDoorSets(this);
+        long key = componentKey(x, y, layer);
+        if (on) leversOn.add(key);
+        else leversOn.remove(key);
+    }
+
+    public boolean isButtonDown(int x, int y, int layer) {
+        ensureDoorSets(this);
+        return buttonTimers.getOrDefault(componentKey(x, y, layer), 0.0) > 0;
+    }
+
+    public void pressButton(int x, int y, int layer, double delay) {
+        ensureDoorSets(this);
+        buttonTimers.put(componentKey(x, y, layer), Math.max(delay, 0.01));
+    }
+
+    public boolean isPlateDown(int x, int y, int layer) {
+        ensureDoorSets(this);
+        return plateTimers.getOrDefault(componentKey(x, y, layer), 0.0) > 0;
+    }
+
+    public void touchPlate(int x, int y, int layer, double delay) {
+        ensureDoorSets(this);
+        plateTimers.put(componentKey(x, y, layer), Math.max(delay, 0.01));
+    }
+
+    public int componentOrientation(int x, int y, int layer) {
+        ensureDoorSets(this);
+        return componentOrientation.getOrDefault(componentKey(x, y, layer), REDSTONE_BACK);
+    }
+
+    public void setComponentOrientation(int x, int y, int layer, int orientation) {
+        ensureDoorSets(this);
+        componentOrientation.put(componentKey(x, y, layer), orientation);
+    }
+
+    //按钮和拉杆的位置，红石引燃 TNT 时也从这些位置找
+    public java.util.Set<Long> getButtonLeverPositions() {
+        ensureDoorSets(this);
+        return componentOrientation.keySet();
+    }
+
+    public void tickRedstoneTimers(double seconds) {
+        ensureDoorSets(this);
+        java.util.Iterator<java.util.Map.Entry<Long, Double>> it = buttonTimers.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<Long, Double> e = it.next();
+            double left = e.getValue() - seconds;
+            if (left <= 0) it.remove();
+            else e.setValue(left);
+        }
+        it = plateTimers.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<Long, Double> e = it.next();
+            double left = e.getValue() - seconds;
+            if (left <= 0) it.remove();
+            else e.setValue(left);
+        }
+    }
+
+    public boolean isPowerSourceActive(int x, int y, int layer) {
+        ensureDoorSets(this);
+        int block = getBlock(x, y, layer);
+        if (isButtonBlock(block)) return isButtonDown(x, y, layer);
+        if (block == LEVER) return isLeverOn(x, y, layer);
+        if (isPressurePlateBlock(block)) return isPlateDown(x, y, layer);
+        return false;
+    }
+
+    private void clearComponentState(int x, int y, int layer, int oldBlock) {
+        ensureDoorSets(this);
+        long key = componentKey(x, y, layer);
+        openDoors.remove(key);
+        leftDoors.remove(key);
+        leversOn.remove(key);
+        buttonTimers.remove(key);
+        plateTimers.remove(key);
+        componentOrientation.remove(key);
+        doorBases.remove(key);
+        if (isPressurePlateBlock(oldBlock)) platePositions.remove(key);
+        if (isDoorBlock(oldBlock)) {
+            int baseY = y;
+            if (y + 1 < map[0].length && getBlock(x, y + 1, layer) == oldBlock) baseY = y + 1;
+            long baseKey = componentKey(x, baseY, layer);
+            doorBases.remove(baseKey);
+            openDoors.remove(baseKey);
+            leftDoors.remove(baseKey);
+        }
     }
 
     //楼梯默认朝右，放的时候玩家朝左就翻成朝左
@@ -3695,10 +4008,18 @@ public class GameMap implements java.io.Serializable {
         //光照要跟着变
         lightDirty = true;
         if (x >= 0 && y >= 0 && x < map.length && y < map[0].length && z >= 0 && z < map[0][0].length) {
+            int oldBlock = map[x][y][z];
+            clearComponentState(x, y, z, oldBlock);
             map[x][y][z] = blockType;
 
             //新放下的活板门默认关闭，旧位置也不留打开状态
-            if (openTrapdoors != null) openTrapdoors.remove(leafKey(x, y, z));
+            long trapdoorKey = leafKey(x, y, z);
+            ensureTrapdoorSets(this);
+            openTrapdoors.remove(trapdoorKey);
+            trapdoorPositions.remove(trapdoorKey);
+            poweredTrapdoors.remove(trapdoorKey);
+            topTrapdoors.remove(trapdoorKey);
+            if (isTrapdoorBlock(blockType)) trapdoorPositions.add(trapdoorKey);
             //旧位置的楼梯朝向也清掉
             if (flippedStairs != null) flippedStairs.remove(leafKey(x, y, z));
             if (invertedStairs != null) invertedStairs.remove(leafKey(x, y, z));
@@ -3742,6 +4063,17 @@ public class GameMap implements java.io.Serializable {
         copy.washedItems.addAll(copyIntLists(washedItems));
         copy.cropStage.putAll(cropStage);
         if (openTrapdoors != null) copy.openTrapdoors.addAll(openTrapdoors);
+        if (trapdoorPositions != null) copy.trapdoorPositions.addAll(trapdoorPositions);
+        if (poweredTrapdoors != null) copy.poweredTrapdoors.addAll(poweredTrapdoors);
+        if (topTrapdoors != null) copy.topTrapdoors.addAll(topTrapdoors);
+        if (doorBases != null) copy.doorBases.addAll(doorBases);
+        if (openDoors != null) copy.openDoors.addAll(openDoors);
+        if (leftDoors != null) copy.leftDoors.addAll(leftDoors);
+        if (leversOn != null) copy.leversOn.addAll(leversOn);
+        if (buttonTimers != null) copy.buttonTimers.putAll(buttonTimers);
+        if (plateTimers != null) copy.plateTimers.putAll(plateTimers);
+        if (platePositions != null) copy.platePositions.addAll(platePositions);
+        if (componentOrientation != null) copy.componentOrientation.putAll(componentOrientation);
         if (flippedStairs != null) copy.flippedStairs.addAll(flippedStairs);
         if (invertedStairs != null) copy.invertedStairs.addAll(invertedStairs);
         if (slabStates != null) copy.slabStates.putAll(slabStates);

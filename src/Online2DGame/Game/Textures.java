@@ -36,9 +36,25 @@ public final class Textures {
     public static BufferedImage OAK_TRAPDOOR_SIDE;
     public static BufferedImage BIRCH_TRAPDOOR_TOP;
     public static BufferedImage BIRCH_TRAPDOOR_SIDE;
+    public static BufferedImage IRON_TRAPDOOR_TOP;
+    public static BufferedImage IRON_TRAPDOOR_SIDE;
 
     private static BufferedImage OAK_TRAPDOOR_SHEET;
     private static BufferedImage BIRCH_TRAPDOOR_SHEET;
+    private static BufferedImage IRON_TRAPDOOR_SHEET;
+
+    //梯子、门和红石元件的原版贴图
+    public static BufferedImage OAK_DOOR_TOP;
+    public static BufferedImage OAK_DOOR_BOTTOM;
+    public static BufferedImage IRON_DOOR_TOP;
+    public static BufferedImage IRON_DOOR_BOTTOM;
+    public static BufferedImage LEVER_STICK;
+    private static BufferedImage OAK_DOOR_TOP_SHEET;
+    private static BufferedImage OAK_DOOR_BOTTOM_SHEET;
+    private static BufferedImage IRON_DOOR_TOP_SHEET;
+    private static BufferedImage IRON_DOOR_BOTTOM_SHEET;
+    private static BufferedImage LADDER_SHEET;
+    private static BufferedImage LEVER_SHEET;
 
     //下界传送门的紫色动画帧
     public static BufferedImage[] NETHER_PORTAL_FRAMES;
@@ -166,10 +182,13 @@ public final class Textures {
 
         OAK_TRAPDOOR_SHEET = loadImage("res/blocks/oak_trapdoor.png");
         BIRCH_TRAPDOOR_SHEET = loadImage("res/blocks/birch_trapdoor.png");
+        IRON_TRAPDOOR_SHEET = loadImage("res/blocks/iron_trapdoor.png");
         BLOCK_IMAGES.put(GameMap.OAK_TRAPDOOR, layerImages(OAK_TRAPDOOR_SHEET));
         BLOCK_IMAGES.put(GameMap.BIRCH_TRAPDOOR, layerImages(BIRCH_TRAPDOOR_SHEET));
+        BLOCK_IMAGES.put(GameMap.IRON_TRAPDOOR, layerImages(IRON_TRAPDOOR_SHEET));
         ITEM_IMAGES.put(GameMap.OAK_TRAPDOOR, OAK_TRAPDOOR_SHEET);
         ITEM_IMAGES.put(GameMap.BIRCH_TRAPDOOR, BIRCH_TRAPDOOR_SHEET);
+        ITEM_IMAGES.put(GameMap.IRON_TRAPDOOR, IRON_TRAPDOOR_SHEET);
         ITEM_IMAGES.put(GameMap.NETHER_BRICK_STAIRS, loadImage("res/items/nether_brick_stairs.png"));
         ITEM_IMAGES.put(GameMap.OAK_STAIRS, loadImage("res/items/oak_stairs.png"));
         ITEM_IMAGES.put(GameMap.BIRCH_STAIRS, loadImage("res/items/birch_stairs.png"));
@@ -194,6 +213,36 @@ public final class Textures {
         ITEM_IMAGES.put(GameMap.COBBLESTONE_WALL, loadImage("res/items/cobblestone_wall.png"));
         ITEM_IMAGES.put(GameMap.GLASS, loadImage("res/items/glass.png"));
         ITEM_IMAGES.put(GameMap.WHITE_CARPET, loadImage("res/items/white_carpet.png"));
+
+        //门、梯子、按钮、压力板、拉杆
+        OAK_DOOR_TOP_SHEET = loadImage("res/blocks/oak_door_top.png");
+        OAK_DOOR_BOTTOM_SHEET = loadImage("res/blocks/oak_door_bottom.png");
+        IRON_DOOR_TOP_SHEET = loadImage("res/blocks/iron_door_top.png");
+        IRON_DOOR_BOTTOM_SHEET = loadImage("res/blocks/iron_door_bottom.png");
+        LADDER_SHEET = loadImage("res/blocks/ladder.png");
+        LEVER_SHEET = loadImage("res/blocks/lever.png");
+        BufferedImage oakDoorIcon = loadImage("res/items/oak_door.png");
+        BufferedImage ironDoorIcon = loadImage("res/items/iron_door.png");
+        BLOCK_IMAGES.put(GameMap.LADDER, layerImages(LADDER_SHEET));
+        BLOCK_IMAGES.put(GameMap.OAK_DOOR, layerImages(oakDoorIcon));
+        BLOCK_IMAGES.put(GameMap.IRON_DOOR, layerImages(ironDoorIcon));
+        BLOCK_IMAGES.put(GameMap.OAK_BUTTON, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.STONE_BUTTON, layerImages(loadImage("res/blocks/stone.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.LEVER, layerImages(LEVER_SHEET));
+        BLOCK_IMAGES.put(GameMap.OAK_PRESSURE_PLATE, layerImages(loadImage("res/blocks/oak_planks.png")));
+        BLOCK_IMAGES.put(GameMap.STONE_PRESSURE_PLATE, layerImages(loadImage("res/blocks/stone.png"), STONE_SHADES));
+        BLOCK_IMAGES.put(GameMap.IRON_PRESSURE_PLATE, layerImages(loadImage("res/blocks/iron_block.png")));
+        BLOCK_IMAGES.put(GameMap.GOLD_PRESSURE_PLATE, layerImages(loadImage("res/blocks/gold_block.png")));
+        ITEM_IMAGES.put(GameMap.LADDER, loadImage("res/items/ladder.png"));
+        ITEM_IMAGES.put(GameMap.OAK_DOOR, oakDoorIcon);
+        ITEM_IMAGES.put(GameMap.IRON_DOOR, ironDoorIcon);
+        ITEM_IMAGES.put(GameMap.OAK_BUTTON, loadImage("res/items/oak_button.png"));
+        ITEM_IMAGES.put(GameMap.STONE_BUTTON, loadImage("res/items/stone_button.png"));
+        ITEM_IMAGES.put(GameMap.LEVER, loadImage("res/items/lever.png"));
+        ITEM_IMAGES.put(GameMap.OAK_PRESSURE_PLATE, loadImage("res/items/oak_pressure_plate.png"));
+        ITEM_IMAGES.put(GameMap.STONE_PRESSURE_PLATE, loadImage("res/items/stone_pressure_plate.png"));
+        ITEM_IMAGES.put(GameMap.IRON_PRESSURE_PLATE, loadImage("res/items/iron_pressure_plate.png"));
+        ITEM_IMAGES.put(GameMap.GOLD_PRESSURE_PLATE, loadImage("res/items/gold_pressure_plate.png"));
         BLOCK_IMAGES.put(GameMap.SAND, layerImages(loadImage("res/blocks/sand.png")));
         BLOCK_IMAGES.put(GameMap.GRAVEL, layerImages(loadImage("res/blocks/gravel.png")));
 
@@ -575,8 +624,16 @@ public final class Textures {
 
         OAK_TRAPDOOR_TOP = scale(OAK_TRAPDOOR_SHEET, size);
         BIRCH_TRAPDOOR_TOP = scale(BIRCH_TRAPDOOR_SHEET, size);
+        IRON_TRAPDOOR_TOP = scale(IRON_TRAPDOOR_SHEET, size);
         OAK_TRAPDOOR_SIDE = scaleTrapdoorSide(OAK_TRAPDOOR_SHEET, size);
         BIRCH_TRAPDOOR_SIDE = scaleTrapdoorSide(BIRCH_TRAPDOOR_SHEET, size);
+        IRON_TRAPDOOR_SIDE = scaleTrapdoorSide(IRON_TRAPDOOR_SHEET, size);
+
+        OAK_DOOR_TOP = scale(OAK_DOOR_TOP_SHEET, size);
+        OAK_DOOR_BOTTOM = scale(OAK_DOOR_BOTTOM_SHEET, size);
+        IRON_DOOR_TOP = scale(IRON_DOOR_TOP_SHEET, size);
+        IRON_DOOR_BOTTOM = scale(IRON_DOOR_BOTTOM_SHEET, size);
+        LEVER_STICK = scale(LEVER_SHEET, size);
 
         //火焰贴图没有 alpha，黑的当透明处理
         FIRE_FRAMES_A = splitFireFrames(FIRE_SHEET_A, size);
